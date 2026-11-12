@@ -1,4 +1,4 @@
-import type { Product, SaleTicket } from '../types';
+import type { InventoryMovement, Product, SaleTicket } from '../types';
 import {
   applyCatalogIntegrity,
   emptyBranchStock,
@@ -6,8 +6,10 @@ import {
   visibleAccessoryStock
 } from './accessoryInventory';
 import {
+  addImeisToProduct,
   collectProductImeis,
   collectSoldImeis,
+  collectSoldImeisFromMovements,
   emptyBranchImeiMap,
   canonicalBranchImeiMap,
   canonicalImei,
@@ -20,6 +22,7 @@ import {
   sealEquipmentWrite,
   inferEquipmentDest,
   storedImeiInList,
+  toInventoryBranchId,
   unmappedImeis,
   INVENTORY_BRANCH_IDS
 } from './imeiInventory';
@@ -333,6 +336,52 @@ export function pendingProductWritesFromOutboxPayload(payload: unknown): Pending
 }
 
 /**
+ * Ingresos que ya están en kardex y todavía no en el anaquel.
+ * Un reintento no debe inventar otro celular; sí debe terminar de listar el que ya se capturó.
+ */
+export function pendingWritesFromUnlistedIngresos(params: {
+  cloud: Product[];
+  movements?: InventoryMovement[];
+  tickets?: SaleTicket[];
+}): PendingInventoryWrite[] {
+  const sold = collectSoldImeis(params.tickets || []);
+  for (const imei of collectSoldImeisFromMovements(params.movements || [])) {
+    if (![...sold].some((existing) => imeisEqual(existing, imei))) sold.add(imei);
+  }
+  const listed = (params.cloud || []).flatMap((p) => collectProductImeis(p));
+  const grouped = new Map<string, { product: Product; byBranch: Map<string, string[]> }>();
+
+  for (const movement of params.movements || []) {
+    if (movement.type !== 'ingreso' && movement.type !== 'creacion') continue;
+    const product = (params.cloud || []).find((p) => p.id === movement.productId);
+    if (!product || !isEquipmentProduct(product)) continue;
+    const dest = toInventoryBranchId(movement.targetBranchId || inferEquipmentDest(product) || 'b-matriz');
+    for (const raw of movement.imeis || []) {
+      const imei = canonicalImei(raw) || normalizeImei(raw);
+      if (!imei) continue;
+      if ([...sold].some((soldImei) => imeisEqual(soldImei, imei))) continue;
+      if (listHasImei(listed, imei)) continue;
+      const row = grouped.get(product.id) || { product, byBranch: new Map() };
+      const atBranch = row.byBranch.get(dest) || [];
+      if (!listHasImei(atBranch, imei)) atBranch.push(imei);
+      row.byBranch.set(dest, atBranch);
+      grouped.set(product.id, row);
+    }
+  }
+
+  const writes: PendingInventoryWrite[] = [];
+  for (const row of grouped.values()) {
+    let incoming = row.product;
+    for (const [branchId, imeis] of row.byBranch) {
+      incoming = addImeisToProduct(incoming, branchId, imeis);
+    }
+    if (collectProductImeis(incoming).length === collectProductImeis(row.product).length) continue;
+    writes.push({ incoming, base: snapshotInventory(row.product) });
+  }
+  return writes;
+}
+
+/**
  * Catálogo que ve el mostrador: nube + cola pendiente + IMEI ya vendidos en tickets.
  * Evita que un snapshot viejo vuelva a poner en venta lo que esta caja ya cobró.
  */
@@ -341,8 +390,17 @@ export function applyLiveCatalog(params: {
   pendingWrites?: PendingInventoryWrite[];
   tickets?: SaleTicket[];
   extraSoldImeis?: Iterable<string>;
+  movements?: InventoryMovement[];
 }): Product[] {
-  const overlaid = applyPendingInventoryWrites(params.cloud, params.pendingWrites || []);
+  const fromKardex = pendingWritesFromUnlistedIngresos({
+    cloud: params.cloud,
+    movements: params.movements,
+    tickets: params.tickets
+  });
+  const overlaid = applyPendingInventoryWrites(params.cloud, [
+    ...fromKardex,
+    ...(params.pendingWrites || [])
+  ]);
   const sold = collectSoldImeis(params.tickets || []);
   for (const raw of params.extraSoldImeis || []) {
     const imei = canonicalImei(raw) || normalizeImei(raw);

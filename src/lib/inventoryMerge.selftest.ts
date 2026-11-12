@@ -6,6 +6,7 @@ import {
   applyInventoryWrite,
   applyLiveCatalog,
   mergePendingInventoryWrites,
+  pendingWritesFromUnlistedIngresos,
   snapshotInventory
 } from './inventoryMerge.ts';
 
@@ -352,5 +353,66 @@ const mergedPending = mergePendingInventoryWrites(
 );
 assert.equal(mergedPending.length, 1);
 assert.deepEqual(collectProductImeis(mergedPending[0].incoming), ['351577551904545']);
+
+const a08HuaOnly = phone({
+  id: 'prod-a08',
+  name: 'SAMSUMG A08',
+  stock: 1,
+  imeiList: ['356694381595719'],
+  branchImeiMap: { 'b-huatabampo': ['356694381595719'], 'b-matriz': [], 'b-navojoa': [] }
+});
+const kardexHeal = pendingWritesFromUnlistedIngresos({
+  cloud: [a08HuaOnly],
+  movements: [
+    {
+      id: 'mov-a08',
+      type: 'ingreso',
+      productId: 'prod-a08',
+      targetBranchId: 'b-matriz',
+      imeis: ['356694381631555'],
+      timestamp: '2026-11-12T22:06:14.000Z'
+    } as never
+  ]
+});
+assert.equal(kardexHeal.length, 1);
+assert.deepEqual(imeisAtBranch(kardexHeal[0].incoming, 'b-matriz'), ['356694381631555']);
+assert.deepEqual(imeisAtBranch(kardexHeal[0].incoming, 'b-huatabampo'), ['356694381595719']);
+
+const liveFromKardex = applyLiveCatalog({
+  cloud: [a08HuaOnly],
+  movements: [
+    {
+      id: 'mov-a08',
+      type: 'ingreso',
+      productId: 'prod-a08',
+      targetBranchId: 'b-matriz',
+      imeis: ['356694381631555'],
+      timestamp: '2026-11-12T22:06:14.000Z'
+    } as never
+  ]
+});
+assert.ok(collectProductImeis(liveFromKardex[0]).includes('356694381631555'));
+
+const soldKeepsOut = pendingWritesFromUnlistedIngresos({
+  cloud: [a08HuaOnly],
+  movements: [
+    {
+      id: 'mov-a08',
+      type: 'ingreso',
+      productId: 'prod-a08',
+      targetBranchId: 'b-matriz',
+      imeis: ['356694381631555'],
+      timestamp: '2026-11-12T22:06:14.000Z'
+    } as never,
+    {
+      id: 'mov-venta',
+      type: 'venta',
+      productId: 'prod-a08',
+      imeis: ['356694381631555'],
+      timestamp: '2026-11-12T22:30:00.000Z'
+    } as never
+  ]
+});
+assert.equal(soldKeepsOut.length, 0);
 
 console.log('inventoryMerge self-test ok');

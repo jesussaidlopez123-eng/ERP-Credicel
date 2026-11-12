@@ -561,11 +561,10 @@ function InventoryModule({
 
     const catalogHit = findImeiOnCatalog(products, clean);
     const soldTicket = findSoldImeiTicket(salesTickets, clean);
-    const priorIngreso = findImeiKardexIngreso(inventoryMovements, clean);
 
     const conflictingProduct = catalogHit?.product;
     const conflictingBranchId = catalogHit?.branchId;
-    const isDuplicateInSystem = Boolean(catalogHit || soldTicket || priorIngreso);
+    const isDuplicateInSystem = Boolean(catalogHit || soldTicket);
     const branchName = conflictingBranchId
       ? getBranchDisplayName(conflictingBranchId)
       : soldTicket
@@ -846,21 +845,24 @@ function InventoryModule({
         return;
       }
       const updated = addImeisToProduct(prod, destBranch, fresh);
-      onRecordMovement?.({
-        type: 'ingreso',
-        productId: prod.id,
-        productCode: prod.code,
-        productName: prod.name,
-        category: prod.category,
-        inventoryType: 'equipo',
-        quantity: fresh.length,
-        targetBranchId: destBranch,
-        targetBranchName: branchName,
-        operatorName: currentOperator?.name || 'Admin',
-        operatorId: currentOperator?.id,
-        imeis: fresh,
-        details: `Ingreso de ${fresh.length} equipo(s) con captura de IMEIs en ${branchName}`
-      });
+      const kardexImeis = fresh.filter((im) => !findImeiKardexIngreso(inventoryMovements, im));
+      if (kardexImeis.length > 0) {
+        onRecordMovement?.({
+          type: 'ingreso',
+          productId: prod.id,
+          productCode: prod.code,
+          productName: prod.name,
+          category: prod.category,
+          inventoryType: 'equipo',
+          quantity: kardexImeis.length,
+          targetBranchId: destBranch,
+          targetBranchName: branchName,
+          operatorName: currentOperator?.name || 'Admin',
+          operatorId: currentOperator?.id,
+          imeis: kardexImeis,
+          details: `Ingreso de ${kardexImeis.length} equipo(s) con captura de IMEIs en ${branchName}`
+        });
+      }
       onUpdateProduct(updated);
     } else {
       const newProd = addImeisToProduct(
@@ -949,9 +951,7 @@ function InventoryModule({
       if (dupCheck.isDuplicateInSystem) {
         const soldNote = dupCheck.soldAlready
           ? `Ya se vendió en el ticket ${dupCheck.conflictingTicketFolio}. No se puede volver a ingresar.`
-          : dupCheck.conflictingProduct
-            ? `Ya está en inventario:\n• Producto: "${dupCheck.conflictingProduct?.name || 'Equipo'}"\n• Ubicación: ${dupCheck.conflictingBranchName || 'Sistema'}`
-            : 'Ya se capturó este IMEI. Un reintento no da de alta otro celular.';
+          : `Ya está en inventario:\n• Producto: "${dupCheck.conflictingProduct?.name || 'Equipo'}"\n• Ubicación: ${dupCheck.conflictingBranchName || 'Sistema'}`;
         alert(
           `❌ IMEI YA EXISTE EN EL SISTEMA:\n\nEl IMEI "${im}" no se puede registrar otra vez.\n${soldNote}\n\nLos IMEIs son identificadores únicos.`
         );

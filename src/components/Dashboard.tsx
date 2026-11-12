@@ -71,6 +71,7 @@ import {
   applyLiveCatalog,
   mergePendingInventoryWrites,
   pendingProductWritesFromOutboxPayload,
+  pendingWritesFromUnlistedIngresos,
   snapshotInventory,
   type InventorySnapshot,
   type PendingInventoryWrite
@@ -318,6 +319,8 @@ export default function Dashboard({
   const pendingInventoryRef = useRef<PendingInventoryWrite[]>([]);
   const outboxPendingInventoryRef = useRef<PendingInventoryWrite[]>([]);
   const localPendingInventoryRef = useRef<PendingInventoryWrite[]>([]);
+  const inventoryMovementsRef = useRef<InventoryMovement[]>([]);
+  const kardexHealKeysRef = useRef(new Set<string>());
 
   const syncPendingInventory = (fromOutbox?: PendingInventoryWrite[]) => {
     if (fromOutbox) outboxPendingInventoryRef.current = fromOutbox;
@@ -353,6 +356,7 @@ export default function Dashboard({
   notificationsRef.current = notifications;
   agendaTasksRef.current = agendaTasks;
   productsRef.current = products;
+  inventoryMovementsRef.current = inventoryMovements;
 
   const LEGACY_CLOUD_DOWN_MESSAGE =
     'No hay conexión con la nube en este momento. El catálogo y las ventas de este equipo no se borraron. El corte se puede guardar aquí y se sube cuando vuelva la conexión.';
@@ -377,14 +381,28 @@ export default function Dashboard({
     INITIAL_PRODUCTS.forEach((p) => {
       if (!byId.has(p.id)) byId.set(p.id, p);
     });
+    const catalog = Array.from(byId.values());
+    const tickets = visibleSales([...localOnlyRef.current.sales, ...salesTicketsRef.current.slice(0, 80)]);
+    const kardexWrites = pendingWritesFromUnlistedIngresos({
+      cloud: catalog,
+      movements: inventoryMovementsRef.current,
+      tickets
+    });
     const next = applyLiveCatalog({
-      cloud: Array.from(byId.values()),
+      cloud: catalog,
       pendingWrites: pendingInventoryRef.current,
-      tickets: visibleSales([...localOnlyRef.current.sales, ...salesTicketsRef.current.slice(0, 80)]),
-      extraSoldImeis: recentlySoldImeisRef.current
+      tickets,
+      extraSoldImeis: recentlySoldImeisRef.current,
+      movements: inventoryMovementsRef.current
     });
     setProducts(next);
     scheduleSaveCachedList('products', next);
+    for (const write of kardexWrites) {
+      const key = `${write.incoming.id}:${collectProductImeis(write.incoming).slice().sort().join(',')}`;
+      if (kardexHealKeysRef.current.has(key)) continue;
+      kardexHealKeysRef.current.add(key);
+      queueProductWrite(write.incoming, byId.get(write.incoming.id) || null);
+    }
   };
 
   // -----------------------------------------------------------
@@ -531,8 +549,15 @@ export default function Dashboard({
   useEffect(() => {
     if (activeModule !== 'inventory') return;
     return subscribeToInventoryMovements((movs) => {
-      setInventoryMovements((prev) => mergeByIdKeep(prev, movs));
+      setInventoryMovements((prev) => {
+        const next = mergeByIdKeep(prev, movs);
+        inventoryMovementsRef.current = next;
+        return next;
+      });
       if (movs.length < LIVE_LIMIT.movements) setMovementsHasMore(false);
+      if (cloudProductsRef.current.length > 0) {
+        publishCatalogFromCloud(cloudProductsRef.current);
+      }
     });
   }, [activeModule]);
 
@@ -1276,6 +1301,7 @@ export default function Dashboard({
       timestamp: (movementData as any).timestamp || new Date().toISOString()
     };
 
+    inventoryMovementsRef.current = [newMovement, ...inventoryMovementsRef.current];
     setInventoryMovements((prev) => [newMovement, ...prev]);
     saveInventoryMovementToFirestore(newMovement).catch((err) =>
       console.error('Error saving inventory movement to Firestore:', err)
