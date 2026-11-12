@@ -70,7 +70,15 @@ export default function InventoryIngresoConfirm({
                     <p className="text-[11px] font-bold text-slate-500">
                       {line.code ? `[${line.code}] · ` : ''}
                       {line.qty} {isEquipo ? (line.qty === 1 ? 'IMEI' : 'IMEI') : line.qty === 1 ? 'pza' : 'pzas'}
+                      {typeof line.stockBefore === 'number'
+                        ? ` · hoy hay ${line.stockBefore}, quedarían ${line.stockBefore + line.qty}`
+                        : ''}
                     </p>
+                    {!isEquipo && typeof line.stockBefore === 'number' ? (
+                      <p className="mt-1 text-[10px] font-extrabold uppercase tracking-wide text-amber-800">
+                        Esto suma {line.qty}, no deja el anaquel en {line.qty}
+                      </p>
+                    ) : null}
                     {line.imeis && line.imeis.length > 0 && (
                       <p className="mt-1 font-mono text-[10px] font-bold text-slate-700 break-all">
                         {line.imeis.slice(0, 8).join(' · ')}

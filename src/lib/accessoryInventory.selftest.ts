@@ -7,7 +7,8 @@ import {
   applyAccessoryIntegrity,
   moveAccessoryStock,
   removeAccessoryStock,
-  sanitizeAccessoryProduct
+  sanitizeAccessoryProduct,
+  setAccessoryStock
 } from './accessoryInventory.ts';
 
 const mica = (over: Partial<Product> = {}): Product => ({
@@ -79,6 +80,21 @@ const reconciled = applyAccessoryIntegrity([
 ]);
 assert.equal(reconciled.changed.length, 1);
 assert.equal(reconciled.changed[0].stock, 4);
+
+const counted = setAccessoryStock(
+  mica({
+    stock: 2320 + 391 + 274,
+    branchStock: { 'b-matriz': 2320, 'b-navojoa': 391, 'b-huatabampo': 274 }
+  }),
+  'b-huatabampo',
+  763
+);
+assert.equal(accessoryStockAt(counted, 'b-huatabampo'), 763);
+assert.equal(accessoryStockAt(counted, 'b-matriz'), 2320);
+const countedMtz = setAccessoryStock(counted, 'b-matriz', 1000);
+assert.equal(accessoryStockAt(countedMtz, 'b-matriz'), 1000);
+assert.equal(accessoryStockAt(countedMtz, 'b-huatabampo'), 763);
+assert.equal(accessoryStockAt(countedMtz, 'b-navojoa'), 391);
 
 console.log('accessoryInventory self-test ok');
 

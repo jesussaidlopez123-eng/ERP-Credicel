@@ -65,6 +65,15 @@ export function addAccessoryStock(product: Product, branchId: string, qty: numbe
   return withStock(base, branchStock);
 }
 
+/** Deja una sucursal en un conteo físico. No suma: pone ese número. */
+export function setAccessoryStock(product: Product, branchId: string, qty: number): Product {
+  const dest = toInventoryBranchId(branchId);
+  const base = sanitizeAccessoryProduct(product);
+  const branchStock = { ...emptyBranchStock(), ...(base.branchStock as Record<InventoryBranchId, number>) };
+  branchStock[dest] = Math.max(0, Math.round(Number(qty) || 0));
+  return withStock(base, branchStock);
+}
+
 export function removeAccessoryStock(product: Product, branchId: string, qty: number): Product {
   const dest = toInventoryBranchId(branchId);
   const base = sanitizeAccessoryProduct(product);

@@ -70,6 +70,7 @@ export type IngresoConfirmLine = {
   qty: number;
   imeis?: string[];
   isNew?: boolean;
+  stockBefore?: number;
 };
 
 export function confirmLinesFromAccessoryLote(products: Product[], lines: AccessoryLoteLine[]): IngresoConfirmLine[] {

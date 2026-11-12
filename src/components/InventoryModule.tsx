@@ -57,6 +57,7 @@ import {
   accessoryStockAt,
   accessoryTotalStock,
   addAccessoryStock,
+  setAccessoryStock,
   moveAccessoryStock,
   removeAccessoryStock
 } from '../lib/accessoryInventory';
@@ -214,7 +215,7 @@ function InventoryModule({
   const [isAjustarModalOpen, setIsAjustarModalOpen] = useState(false);
   const [ajustarSelectedProdId, setAjustarSelectedProdId] = useState<string>('');
   const [ajustarBranchId, setAjustarBranchId] = useState<string>('');
-  const [ajustarAction, setAjustarAction] = useState<'merma' | 'incremento' | ''>('');
+  const [ajustarAction, setAjustarAction] = useState<'merma' | 'incremento' | 'conteo' | ''>('');
   const [ajustarQuantity, setAjustarQuantity] = useState<string>('');
   const [ajustarReason, setAjustarReason] = useState<string>('');
 
@@ -724,7 +725,7 @@ function InventoryModule({
           kind: 'accesorio',
           destBranchId: destBranch,
           destBranchName: branchName,
-          lines: [{ name: prod.name, code: prod.code, qty }]
+          lines: [{ name: prod.name, code: prod.code, qty, stockBefore: getBranchStock(prod, destBranch) }]
         });
         return;
       } else {
@@ -1163,8 +1164,8 @@ function InventoryModule({
       return;
     }
 
-    if (ajustarAction !== 'merma' && ajustarAction !== 'incremento') {
-      alert('Elige si vas a descontar merma o a sumar una corrección.');
+    if (ajustarAction !== 'merma' && ajustarAction !== 'incremento' && ajustarAction !== 'conteo') {
+      alert('Elige merma, suma o dejar el anaquel en el conteo físico.');
       return;
     }
 
@@ -1183,6 +1184,11 @@ function InventoryModule({
     const currentQtyInBranch = getBranchStock(prod, destBranch);
 
     const isEquipment = prod.inventoryType === 'equipo' || prod.category === 'equipo_credito';
+
+    if (isEquipment && ajustarAction === 'conteo') {
+      alert('En equipos el conteo se hace con IMEI: use merma o sume equipos nuevos, no un número suelto.');
+      return;
+    }
 
     if (isEquipment) {
       if (ajustarAction === 'merma') {
@@ -1233,15 +1239,32 @@ function InventoryModule({
     const updated =
       ajustarAction === 'merma'
         ? removeAccessoryStock(prod, destBranch, qty)
-        : addAccessoryStock(prod, destBranch, qty);
+        : ajustarAction === 'conteo'
+          ? setAccessoryStock(prod, destBranch, qty)
+          : addAccessoryStock(prod, destBranch, qty);
+    const delta =
+      ajustarAction === 'merma' ? -qty : ajustarAction === 'conteo' ? qty - currentQtyInBranch : qty;
+    if (ajustarAction === 'conteo' && delta === 0) {
+      alert(`En ${ALL_BRANCHES.find((b) => b.id === destBranch)?.name} ya hay ${qty} pza(s). No hay nada que ajustar.`);
+      return;
+    }
 
-    const actionText = ajustarAction === 'merma' ? 'Baja por Merma' : 'Incremento de Stock';
+    const actionText =
+      ajustarAction === 'merma'
+        ? 'Baja por Merma'
+        : ajustarAction === 'conteo'
+          ? 'Conteo físico'
+          : 'Incremento de Stock';
     const branchName = ALL_BRANCHES.find(b => b.id === destBranch)?.name || destBranch;
+    const qtyLabel =
+      ajustarAction === 'conteo'
+        ? `Dejar en ${qty} (hoy ${currentQtyInBranch}, ${delta > 0 ? '+' : ''}${delta})`
+        : `${qty} pza(s)`;
 
     promptSecurityAuth(
       'ajuste',
       `Ajuste (${actionText}): ${prod.name}`,
-      `Sucursal: ${branchName} | Cantidad: ${qty} pza(s) | Motivo: ${ajustarReason}`,
+      `Sucursal: ${branchName} | ${qtyLabel} | Motivo: ${ajustarReason}`,
       () => {
         onRecordMovement?.({
           type: 'ajuste',
@@ -1250,13 +1273,16 @@ function InventoryModule({
           productName: prod.name,
           category: prod.category,
           inventoryType: prod.inventoryType || 'accesorio',
-          quantity: ajustarAction === 'merma' ? -qty : qty,
+          quantity: delta,
           targetBranchId: destBranch,
           targetBranchName: branchName,
           operatorName: currentOperator?.name || 'Admin',
           operatorId: currentOperator?.id,
           reason: ajustarReason,
-          details: `Ajuste (${actionText}): ${ajustarAction === 'merma' ? `-${qty}` : `+${qty}`} pza(s) en ${branchName}. Motivo: ${ajustarReason}`
+          details:
+            ajustarAction === 'conteo'
+              ? `Ajuste (Conteo físico): ${branchName} de ${currentQtyInBranch} a ${qty} pza(s) (${delta > 0 ? '+' : ''}${delta}). Motivo: ${ajustarReason}`
+              : `Ajuste (${actionText}): ${delta > 0 ? '+' : ''}${delta} pza(s) en ${branchName}. Motivo: ${ajustarReason}`
         });
 
         onUpdateProduct(updated);
@@ -2401,8 +2427,8 @@ function InventoryModule({
                 </select>
               </div>
 
-              {/* Accion: Descontar Merma vs Corrección / Incremento */}
-              <div className="grid grid-cols-2 gap-2">
+              {/* Accion: merma, suma o conteo físico */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <button
                   type="button"
                   onClick={() => setAjustarAction('merma')}
@@ -2428,10 +2454,23 @@ function InventoryModule({
                   <PlusCircle className="w-4 h-4 text-emerald-200" />
                   + Sumar Corrección
                 </button>
+
+                <button
+                  type="button"
+                  onClick={() => setAjustarAction('conteo')}
+                  className={`p-2.5 rounded-xl border text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer ${
+                    ajustarAction === 'conteo'
+                      ? 'bg-amber-800 text-white border-amber-800 shadow-xs'
+                      : 'bg-slate-50 text-slate-600 border-slate-200'
+                  }`}
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  Dejar en (conteo)
+                </button>
               </div>
               {!ajustarAction && (
                 <p className="text-[11px] font-semibold text-amber-800 -mt-2">
-                  Elija merma o corrección
+                  Si el físico es 763, use Dejar en 763. Sumar 763 agrega piezas de más.
                 </p>
               )}
 
@@ -2439,7 +2478,7 @@ function InventoryModule({
               <div className="space-y-3 p-3 bg-amber-50/60 border border-amber-200 rounded-xl">
                 <div>
                   <label className="block text-xs font-extrabold text-amber-950 mb-1">
-                    Cantidad a Ajustar:
+                    {ajustarAction === 'conteo' ? 'Piezas que hay en físico:' : 'Cantidad a Ajustar:'}
                   </label>
                   <input
                     type="number"
