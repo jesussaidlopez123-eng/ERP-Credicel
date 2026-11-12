@@ -25,6 +25,7 @@ import {
   VENTAS_COLLECTION,
   cleanForFirestore,
   closeOpenShiftForBranch,
+  saveEquipmentIngresoToFirestore,
   saveProductToFirestore
 } from './firebase';
 
@@ -334,6 +335,33 @@ export async function commitProduct(product: Product, base?: Product | Inventory
   void saveProductToFirestore(product, inventoryBase || null).catch((err) => {
     console.warn('[Inventario] La nube no confirmó el producto; queda en cola:', err);
   });
+  kickDrain();
+}
+
+export async function commitEquipmentIngreso(params: {
+  product: Product;
+  base?: Product | InventorySnapshot | null;
+  movements: InventoryMovement[];
+}): Promise<void> {
+  const inventoryBase = params.base ? snapshotInventory(params.base as Product) : undefined;
+  const movements = params.movements || [];
+  await enqueue({
+    kind: 'equipmentIngreso',
+    groupKey: catalogProductGroupKey(params.product.id),
+    id: `ingreso-${params.product.id}-${movements[0]?.id || 'solo'}`,
+    label: `Ingreso ${params.product.name || params.product.id}`,
+    payload: {
+      productId: params.product.id,
+      product: cleanForFirestore(params.product as unknown as Record<string, unknown>),
+      inventoryBase,
+      movements: movements.map((m) => cleanForFirestore(stamp(m as unknown as Record<string, unknown>)))
+    }
+  });
+  try {
+    await saveEquipmentIngresoToFirestore(params.product, inventoryBase || null, movements);
+  } catch (err) {
+    console.warn('[Inventario] La nube no confirmó el ingreso junto; queda en cola:', err);
+  }
   kickDrain();
 }
 

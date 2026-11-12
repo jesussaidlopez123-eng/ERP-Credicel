@@ -72,6 +72,7 @@ import {
   mergePendingInventoryWrites,
   pendingProductWritesFromOutboxPayload,
   pendingWritesFromUnlistedIngresos,
+  sealProductWithIngresoMovements,
   snapshotInventory,
   type InventorySnapshot,
   type PendingInventoryWrite
@@ -112,6 +113,7 @@ import { enqueue, listPendingOutbox, startOutboxWorker, subscribeOutboxStatus } 
 import {
   commitCorte,
   commitCorteSnapshot,
+  commitEquipmentIngreso,
   commitExpense,
   commitInventoryMovements,
   commitProduct,
@@ -1306,15 +1308,67 @@ export default function Dashboard({
     saveInventoryMovementToFirestore(newMovement).catch((err) =>
       console.error('Error saving inventory movement to Firestore:', err)
     );
-    const arrival = arrivalFromMovement(newMovement);
-    if (arrival) {
-      const notice = upsertMerchandiseReceiptNotice(notificationsRef.current, arrival);
-      notificationsRef.current = [notice, ...notificationsRef.current.filter((n) => n.id !== notice.id)];
-      setNotifications((prev) => [notice, ...prev.filter((n) => n.id !== notice.id)]);
-      saveNotificationToFirestore(notice).catch((err) =>
-        console.error('Error avisando mercancía a la sucursal:', err)
-      );
+    announceMerchandiseArrival(newMovement);
+  };
+
+  const announceMerchandiseArrival = (movement: InventoryMovement) => {
+    const arrival = arrivalFromMovement(movement);
+    if (!arrival) return;
+    const notice = upsertMerchandiseReceiptNotice(notificationsRef.current, arrival);
+    notificationsRef.current = [notice, ...notificationsRef.current.filter((n) => n.id !== notice.id)];
+    setNotifications((prev) => [notice, ...prev.filter((n) => n.id !== notice.id)]);
+    saveNotificationToFirestore(notice).catch((err) =>
+      console.error('Error avisando mercancía a la sucursal:', err)
+    );
+  };
+
+  const stampInventoryMovement = (
+    movementData: Omit<InventoryMovement, 'id' | 'timestamp'> | InventoryMovement
+  ): InventoryMovement => ({
+    ...movementData,
+    id: (movementData as InventoryMovement).id || `mov-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    timestamp: (movementData as InventoryMovement).timestamp || new Date().toISOString()
+  });
+
+  const handleCommitEquipmentIngreso = (
+    incoming: Product,
+    base: Product | null | undefined,
+    rawMovements: Array<Omit<InventoryMovement, 'id' | 'timestamp'> | InventoryMovement> = []
+  ) => {
+    const catalogBase = base || productsRef.current.find((p) => p.id === incoming.id) || null;
+    let next = isEquipmentProduct(incoming) ? sanitizeEquipmentProduct(incoming) : incoming;
+    if (catalogBase && isEquipmentProduct(catalogBase) && isEquipmentProduct(next)) {
+      next = applyInventoryWrite(catalogBase, next, snapshotInventory(catalogBase));
     }
+    const movements = rawMovements.map((row) =>
+      stampInventoryMovement({ ...row, productId: incoming.id })
+    );
+    next = sealProductWithIngresoMovements(next, movements);
+
+    rememberProduct(next);
+    setProducts((prev) => {
+      const idx = prev.findIndex((p) => p.id === next.id);
+      if (idx === -1) return [...prev, next];
+      return prev.map((p, i) => (i === idx ? next : p));
+    });
+    rememberPendingProductWrite(next, catalogBase);
+
+    for (const movement of movements) {
+      inventoryMovementsRef.current = [movement, ...inventoryMovementsRef.current.filter((m) => m.id !== movement.id)];
+      setInventoryMovements((prev) => [movement, ...prev.filter((m) => m.id !== movement.id)]);
+      announceMerchandiseArrival(movement);
+    }
+
+    if (movements.length > 0) {
+      commitEquipmentIngreso({ product: next, base: catalogBase, movements }).catch((err) => {
+        console.error('Error encolando el ingreso de equipo:', err);
+        setSessionError(
+          'El IMEI quedó en este equipo, pero no se pudo enviar anaquel y kardex juntos a la nube. Revise el chip de sincronización.'
+        );
+      });
+      return;
+    }
+    queueProductWrite(next, catalogBase);
   };
 
   // Repair Price Catalog Handlers
@@ -2565,6 +2619,7 @@ export default function Dashboard({
   const stableUpdateProduct = useStableCallback(handleUpdateProduct);
   const stableDeleteProduct = useStableCallback(handleDeleteProduct);
   const stableRecordMovement = useStableCallback(handleRecordInventoryMovement);
+  const stableCommitEquipmentIngreso = useStableCallback(handleCommitEquipmentIngreso);
   const stableReceivePurchase = useStableCallback(handleReceivePurchase);
   const stableDeleteSaleTicket = useStableCallback(handleDeleteSaleTicket);
   const stableDeleteExpense = useStableCallback(handleDeleteExpense);
@@ -2640,6 +2695,7 @@ export default function Dashboard({
             salesTickets={salesTickets}
             creditAccounts={creditAccounts}
             onRecordMovement={stableRecordMovement}
+            onCommitEquipmentIngreso={stableCommitEquipmentIngreso}
             onLoadOlderMovements={loadOlderMovements}
             movementsHasMore={movementsHasMore}
             movementsLoading={historyBusy === 'movements'}

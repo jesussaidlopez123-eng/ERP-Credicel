@@ -46,6 +46,11 @@ interface InventoryLoteModalProps {
   onAddProduct: (product: Product) => void;
   onUpdateProduct: (product: Product) => void;
   onRecordMovement?: (movement: Omit<InventoryMovement, 'id' | 'timestamp'> | InventoryMovement) => void;
+  onCommitEquipmentIngreso?: (
+    product: Product,
+    base: Product | null | undefined,
+    movements: Array<Omit<InventoryMovement, 'id' | 'timestamp'> | InventoryMovement>
+  ) => void;
 }
 
 export default function InventoryLoteModal({
@@ -57,7 +62,8 @@ export default function InventoryLoteModal({
   onClose,
   onAddProduct,
   onUpdateProduct,
-  onRecordMovement
+  onRecordMovement,
+  onCommitEquipmentIngreso
 }: InventoryLoteModalProps) {
   const isEquipo = kind === 'equipo';
   const catalog = useMemo(() => catalogForLote(products, kind), [products, kind]);
@@ -204,9 +210,24 @@ export default function InventoryLoteModal({
       return;
     }
 
-    for (const product of result.updated) onUpdateProduct(product);
-    for (const product of result.created) onAddProduct(product);
-    for (const movement of result.movements) onRecordMovement?.(movement);
+    if (isEquipo && onCommitEquipmentIngreso) {
+      const byId = new Map<string, Product>();
+      for (const product of [...result.updated, ...result.created]) byId.set(product.id, product);
+      const movsByProduct = new Map<string, typeof result.movements>();
+      for (const movement of result.movements) {
+        const list = movsByProduct.get(movement.productId) || [];
+        list.push(movement);
+        movsByProduct.set(movement.productId, list);
+      }
+      for (const [id, product] of byId) {
+        const base = products.find((p) => p.id === id) || null;
+        onCommitEquipmentIngreso(product, base, movsByProduct.get(id) || []);
+      }
+    } else {
+      for (const product of result.updated) onUpdateProduct(product);
+      for (const product of result.created) onAddProduct(product);
+      for (const movement of result.movements) onRecordMovement?.(movement);
+    }
 
     const extra = result.created.length
       ? ` · ${result.created.length} modelo${result.created.length === 1 ? '' : 's'} nuevo${result.created.length === 1 ? '' : 's'}`

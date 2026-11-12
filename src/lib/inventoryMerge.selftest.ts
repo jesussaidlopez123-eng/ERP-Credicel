@@ -7,6 +7,7 @@ import {
   applyLiveCatalog,
   mergePendingInventoryWrites,
   pendingWritesFromUnlistedIngresos,
+  sealProductWithIngresoMovements,
   snapshotInventory
 } from './inventoryMerge.ts';
 
@@ -414,5 +415,16 @@ const soldKeepsOut = pendingWritesFromUnlistedIngresos({
   ]
 });
 assert.equal(soldKeepsOut.length, 0);
+
+const sealedIngreso = sealProductWithIngresoMovements(a08HuaOnly, [
+  { imeis: ['356694381631555'], targetBranchId: 'b-matriz' }
+]);
+assert.deepEqual(imeisAtBranch(sealedIngreso, 'b-matriz'), ['356694381631555']);
+assert.deepEqual(imeisAtBranch(sealedIngreso, 'b-huatabampo'), ['356694381595719']);
+const mergedThenSealed = sealProductWithIngresoMovements(
+  applyInventoryWrite(a08HuaOnly, a08HuaOnly, snapshotInventory(a08HuaOnly)),
+  [{ imeis: ['356694381631555'], targetBranchId: 'b-matriz' }]
+);
+assert.ok(collectProductImeis(mergedThenSealed).includes('356694381631555'));
 
 console.log('inventoryMerge self-test ok');

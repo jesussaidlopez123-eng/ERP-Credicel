@@ -91,6 +91,11 @@ interface InventoryModuleProps {
   salesTickets?: SaleTicket[];
   creditAccounts?: CreditAccount[];
   onRecordMovement?: (movement: Omit<InventoryMovement, 'id' | 'timestamp'> | InventoryMovement) => void;
+  onCommitEquipmentIngreso?: (
+    product: Product,
+    base: Product | null | undefined,
+    movements: Array<Omit<InventoryMovement, 'id' | 'timestamp'> | InventoryMovement>
+  ) => void;
   onLoadOlderMovements?: () => void;
   movementsHasMore?: boolean;
   movementsLoading?: boolean;
@@ -108,6 +113,7 @@ function InventoryModule({
   salesTickets = [],
   creditAccounts = [],
   onRecordMovement,
+  onCommitEquipmentIngreso,
   onLoadOlderMovements,
   movementsHasMore = false,
   movementsLoading = false
@@ -846,24 +852,30 @@ function InventoryModule({
       }
       const updated = addImeisToProduct(prod, destBranch, fresh);
       const kardexImeis = fresh.filter((im) => !findImeiKardexIngreso(inventoryMovements, im));
-      if (kardexImeis.length > 0) {
-        onRecordMovement?.({
-          type: 'ingreso',
-          productId: prod.id,
-          productCode: prod.code,
-          productName: prod.name,
-          category: prod.category,
-          inventoryType: 'equipo',
-          quantity: kardexImeis.length,
-          targetBranchId: destBranch,
-          targetBranchName: branchName,
-          operatorName: currentOperator?.name || 'Admin',
-          operatorId: currentOperator?.id,
-          imeis: kardexImeis,
-          details: `Ingreso de ${kardexImeis.length} equipo(s) con captura de IMEIs en ${branchName}`
-        });
+      const movement =
+        kardexImeis.length > 0
+          ? {
+              type: 'ingreso' as const,
+              productId: prod.id,
+              productCode: prod.code,
+              productName: prod.name,
+              category: prod.category,
+              inventoryType: 'equipo' as const,
+              quantity: kardexImeis.length,
+              targetBranchId: destBranch,
+              targetBranchName: branchName,
+              operatorName: currentOperator?.name || 'Admin',
+              operatorId: currentOperator?.id,
+              imeis: kardexImeis,
+              details: `Ingreso de ${kardexImeis.length} equipo(s) con captura de IMEIs en ${branchName}`
+            }
+          : null;
+      if (onCommitEquipmentIngreso) {
+        onCommitEquipmentIngreso(updated, prod, movement ? [movement] : []);
+      } else {
+        if (movement) onRecordMovement?.(movement);
+        onUpdateProduct(updated);
       }
-      onUpdateProduct(updated);
     } else {
       const newProd = addImeisToProduct(
         {
@@ -881,13 +893,13 @@ function InventoryModule({
         destBranch,
         finalImeis
       );
-      onRecordMovement?.({
-        type: 'creacion',
+      const createdMovement = {
+        type: 'creacion' as const,
         productId: newProd.id,
         productCode: newProd.code,
         productName: newProd.name,
         category: 'equipo_credito',
-        inventoryType: 'equipo',
+        inventoryType: 'equipo' as const,
         quantity: qty,
         targetBranchId: destBranch,
         targetBranchName: branchName,
@@ -897,8 +909,13 @@ function InventoryModule({
         costPrice: costPrice || 0,
         imeis: finalImeis,
         details: `Alta de nuevo equipo celular e ingreso de ${qty} pza(s) con IMEIs en ${branchName}`
-      });
-      onAddProduct(newProd);
+      };
+      if (onCommitEquipmentIngreso) {
+        onCommitEquipmentIngreso(newProd, null, [createdMovement]);
+      } else {
+        onRecordMovement?.(createdMovement);
+        onAddProduct(newProd);
+      }
     }
 
     setIngresoConfirm(null);
@@ -3759,6 +3776,7 @@ function InventoryModule({
             onAddProduct={onAddProduct}
             onUpdateProduct={onUpdateProduct}
             onRecordMovement={onRecordMovement}
+            onCommitEquipmentIngreso={onCommitEquipmentIngreso}
           />
         )}
       </LazyWhen>

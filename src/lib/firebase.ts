@@ -30,7 +30,12 @@ import { corteExpenseTotals, corteXExpenses } from './historicSale';
 import { isNonInventorySaleItem, restoreBranchForSaleItem } from './inventoryRules';
 import { addImeisToProduct, isEquipmentProduct, normalizeImei, staleInventoryMapKeys } from './imeiInventory';
 import { addAccessoryStock } from './accessoryInventory';
-import { applyInventoryWrite, snapshotInventory, type InventorySnapshot } from './inventoryMerge';
+import {
+  applyInventoryWrite,
+  sealProductWithIngresoMovements,
+  snapshotInventory,
+  type InventorySnapshot
+} from './inventoryMerge';
 import {
   applyRestoreActionsToProducts,
   type RestoreAction
@@ -2330,6 +2335,32 @@ export async function fetchImeiHistory(rawImei: string): Promise<{
   };
 }
 
+export async function saveEquipmentIngresoToFirestore(
+  product: Product,
+  base: InventorySnapshot | Product | null | undefined,
+  movements: InventoryMovement[]
+): Promise<Product> {
+  const docRef = doc(db, PRODUCTS_COLLECTION, product.id);
+  try {
+    return await runTransaction(db, async (tx) => {
+      const snap = await tx.get(docRef);
+      const server = snap.exists() ? ({ id: snap.id, ...snap.data() } as Product) : null;
+      const merged = sealProductWithIngresoMovements(
+        applyInventoryWrite(server, product, base || null),
+        movements
+      );
+      tx.set(docRef, withStaleBranchDeletes(server, cleanForFirestore(merged)), { merge: true });
+      for (const movement of movements) {
+        tx.set(doc(db, MOVEMENTS_COLLECTION, movement.id), cleanForFirestore(movement), { merge: true });
+      }
+      return merged;
+    });
+  } catch (err) {
+    console.error('[Firestore] Error saving equipment ingreso:', err);
+    throw err;
+  }
+}
+
 export async function saveInventoryMovementToFirestore(movement: InventoryMovement) {
   try {
     const docRef = doc(db, MOVEMENTS_COLLECTION, movement.id);
@@ -2856,6 +2887,21 @@ registerOutboxExecutor('docWrite', async (payload) => {
   const { writes } = payload as { writes: QueuedDocWrite[] };
   if (!Array.isArray(writes) || writes.length === 0) return;
   await commitDocWrites(writes);
+});
+
+registerOutboxExecutor('equipmentIngreso', async (payload) => {
+  const data = payload as {
+    productId?: string;
+    product?: Record<string, unknown>;
+    inventoryBase?: InventorySnapshot;
+    movements?: InventoryMovement[];
+  };
+  if (!data?.productId || !data.product) return;
+  await saveEquipmentIngresoToFirestore(
+    { id: data.productId, ...data.product } as Product,
+    data.inventoryBase || null,
+    Array.isArray(data.movements) ? data.movements : []
+  );
 });
 
 registerOutboxExecutor('corteClose', async (payload) => {

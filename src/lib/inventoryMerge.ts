@@ -339,6 +339,25 @@ export function pendingProductWritesFromOutboxPayload(payload: unknown): Pending
  * Ingresos que ya están en kardex y todavía no en el anaquel.
  * Un reintento no debe inventar otro celular; sí debe terminar de listar el que ya se capturó.
  */
+/** El producto que se escribe a la nube debe incluir todos los IMEI del ingreso. */
+export function sealProductWithIngresoMovements(
+  product: Product,
+  movements: Array<{ imeis?: string[]; targetBranchId?: string }>
+): Product {
+  if (!isEquipmentProduct(product) || !movements.length) return product;
+  let next = product;
+  for (const movement of movements) {
+    const imeis = (movement.imeis || []).filter(Boolean);
+    if (!imeis.length) continue;
+    const dest = toInventoryBranchId(
+      movement.targetBranchId || inferEquipmentDest(next) || 'b-matriz'
+    );
+    const missing = imeis.filter((im) => !listHasImei(collectProductImeis(next), im));
+    if (missing.length) next = addImeisToProduct(next, dest, missing);
+  }
+  return next;
+}
+
 export function pendingWritesFromUnlistedIngresos(params: {
   cloud: Product[];
   movements?: InventoryMovement[];
