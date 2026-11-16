@@ -7,6 +7,8 @@ import {
   imeisNotOnProduct,
   auditEquipmentInventory,
   collectSoldImeis,
+  collectSoldImeisFromMovements,
+  phoneImeisOnTicket,
   findImeiOnCatalog,
   findSoldImeiTicket,
   slimProductForTicket,
@@ -399,5 +401,55 @@ const firstIngreso = findImeiKardexIngreso(
   '351577551904545'
 );
 assert.equal(firstIngreso?.id, 'mov-1');
+
+const afterCancelKardex = collectSoldImeisFromMovements([
+  {
+    id: 'mov-in',
+    type: 'ingreso',
+    timestamp: '2026-11-03T22:47:12.183Z',
+    imeis: ['357049604735502']
+  },
+  {
+    id: 'mov-sale',
+    type: 'venta',
+    timestamp: '2026-11-16T18:06:51.890Z',
+    imeis: ['357049604735502']
+  },
+  {
+    id: 'mov-rev',
+    type: 'ENTRADA',
+    timestamp: '2026-11-16T20:00:00.000Z',
+    details: 'Reversa de inventario por eliminación de Ticket #7SAYAP',
+    imeis: ['357049604735502']
+  }
+] as never);
+assert.equal(afterCancelKardex.has('357049604735502'), false, 'la reversa debe quitar el IMEI de vendidos');
+
+const stillSoldKardex = collectSoldImeisFromMovements([
+  {
+    id: 'mov-sale-only',
+    type: 'venta',
+    timestamp: '2026-11-16T18:06:51.890Z',
+    imeis: ['357049604735502']
+  }
+] as never);
+assert.equal(stillSoldKardex.has('357049604735502'), true);
+
+assert.deepEqual(
+  phoneImeisOnTicket({
+    id: 't-cancel',
+    imeis: ['357049604735502'],
+    items: [
+      {
+        product: { id: 'prod-1786752197273', name: 'Enganche SAM A17 (CrediYa)', category: 'equipo_credito' },
+        quantity: 1,
+        unitPrice: 800,
+        totalPrice: 800,
+        metadata: { imei: '357049604735502', saleType: 'credito' }
+      }
+    ]
+  } as never),
+  ['357049604735502']
+);
 
 console.log('imeiInventory self-test ok');

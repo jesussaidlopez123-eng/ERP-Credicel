@@ -28,7 +28,14 @@ import { branchFolioCode, COMMERCIAL_BRANCHES, getBranchDisplayName, hasCashTill
 import { summarizeTickets } from './saleClassification';
 import { corteExpenseTotals, corteXExpenses } from './historicSale';
 import { isNonInventorySaleItem, restoreBranchForSaleItem } from './inventoryRules';
-import { addImeisToProduct, isEquipmentProduct, normalizeImei, staleInventoryMapKeys } from './imeiInventory';
+import {
+  addImeisToProduct,
+  isEquipmentProduct,
+  normalizeImei,
+  phoneImeisOnTicket,
+  saleItemPhoneImei,
+  staleInventoryMapKeys
+} from './imeiInventory';
 import { addAccessoryStock } from './accessoryInventory';
 import {
   applyInventoryWrite,
@@ -2500,9 +2507,28 @@ export async function deleteSaleTicketFromFirestore(
   const operator = options?.operatorName || ticketData?.operatorName || 'Administrador';
   const reason = options?.reason || 'Error de captura de operador';
 
-  if (ticketData?.items && Array.isArray(ticketData.items)) {
-    for (const item of ticketData.items) {
-      if (isNonInventorySaleItem(item)) continue;
+  const cancelStamp = {
+    estado: 'CANCELADA',
+    cancelledAt: new Date().toISOString(),
+    cancelReason: reason
+  };
+  try {
+    await setDoc(doc(db, VENTAS_COLLECTION, ticketId), cancelStamp, { merge: true });
+  } catch (err) {
+    console.warn('[Firestore] No se pudo marcar venta cancelada:', err);
+  }
+  try {
+    await setDoc(doc(db, SALES_COLLECTION, ticketId), cancelStamp, { merge: true });
+  } catch (err) {
+    console.warn('[Firestore] No se pudo marcar sales cancelada:', err);
+  }
+
+  const restoreItems = ticketData?.items && Array.isArray(ticketData.items) ? ticketData.items : [];
+  const restoredImeis = new Set<string>();
+  if (restoreItems.length > 0) {
+    for (const item of restoreItems) {
+      const imeiSold = saleItemPhoneImei(item);
+      if (isNonInventorySaleItem(item) && !imeiSold) continue;
       const prodId = item.product?.id;
       if (!prodId) continue;
 
@@ -2513,14 +2539,15 @@ export async function deleteSaleTicketFromFirestore(
 
         const currentProd = { id: prodSnap.id, ...(prodSnap.data() as Product) };
         const qty = item.quantity || 1;
-        const imeiSold = item.metadata?.imei;
         const restoreBranch = restoreBranchForSaleItem(item, normBId);
         const restoreName = getBranchDisplayName(restoreBranch);
-        const restored = isEquipmentProduct(currentProd) && imeiSold
-          ? addImeisToProduct(currentProd, restoreBranch, [imeiSold])
-          : addAccessoryStock(currentProd, restoreBranch, qty);
+        const restored =
+          isEquipmentProduct(currentProd) && imeiSold
+            ? addImeisToProduct(currentProd, restoreBranch, [imeiSold])
+            : addAccessoryStock(currentProd, restoreBranch, qty);
 
         await saveProductToFirestore(restored, snapshotInventory(currentProd));
+        if (imeiSold) restoredImeis.add(normalizeImei(imeiSold));
 
         const movId = `mov-rev-${ticketId}-${Math.random().toString(36).slice(2, 7)}`;
         await setDoc(doc(db, MOVEMENTS_COLLECTION, movId), cleanForFirestore({
@@ -2546,6 +2573,48 @@ export async function deleteSaleTicketFromFirestore(
       } catch (err) {
         console.warn(`[Firestore] No se pudo restaurar stock de ${prodId}:`, err);
       }
+    }
+  }
+
+  const leftoverImeis = phoneImeisOnTicket(ticketData || undefined).filter(
+    (imei) => !restoredImeis.has(normalizeImei(imei))
+  );
+  const leftoverProductId = restoreItems.find((item) => item.product?.id)?.product?.id;
+  if (leftoverImeis.length > 0 && leftoverProductId) {
+    try {
+      const prodSnap = await getDoc(doc(db, PRODUCTS_COLLECTION, leftoverProductId));
+      if (prodSnap.exists()) {
+        const currentProd = { id: prodSnap.id, ...(prodSnap.data() as Product) };
+        const restoreBranch = restoreBranchForSaleItem(restoreItems[0] || {}, normBId);
+        const restored = addImeisToProduct(currentProd, restoreBranch, leftoverImeis);
+        await saveProductToFirestore(restored, snapshotInventory(currentProd));
+        const movId = `mov-rev-${ticketId}-${Math.random().toString(36).slice(2, 7)}`;
+        await setDoc(
+          doc(db, MOVEMENTS_COLLECTION, movId),
+          cleanForFirestore({
+            id: movId,
+            timestamp: new Date().toISOString(),
+            date: new Date().toISOString(),
+            type: 'ENTRADA',
+            productId: currentProd.id,
+            productCode: currentProd.code || 'S/C',
+            productName: currentProd.name,
+            category: currentProd.category,
+            inventoryType: currentProd.inventoryType,
+            quantity: leftoverImeis.length,
+            previousStock: currentProd.stock,
+            newStock: restored.stock,
+            targetBranchId: restoreBranch,
+            targetBranchName: getBranchDisplayName(restoreBranch),
+            operatorName: operator,
+            ticketId,
+            details: `Reversa de inventario por eliminación de Ticket #${ticketId.slice(-6)} (${reason})`,
+            imeis: leftoverImeis
+          })
+        );
+      }
+    } catch (err) {
+      console.warn('[Firestore] No se pudo restaurar IMEI suelto del ticket:', leftoverImeis, err);
     }
   }
 

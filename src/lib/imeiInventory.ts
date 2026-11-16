@@ -483,18 +483,59 @@ export function collectSoldImeis(tickets: SaleTicket[]): Set<string> {
   return sold;
 }
 
+function movementKind(type?: string): string {
+  return String(type || '')
+    .toLowerCase()
+    .trim();
+}
+
+function looksLikeSaleReverse(mov: InventoryMovement): boolean {
+  const kind = movementKind(mov.type);
+  if (kind !== 'entrada' && kind !== 'ingreso') return false;
+  const details = String(mov.details || mov.reason || '').toLowerCase();
+  return details.includes('reversa') || details.includes('eliminaci') || details.includes('cancel');
+}
+
+/** IMEI del renglón vendido (no abono ni reparación). */
+export function saleItemPhoneImei(item?: SaleTicket['items'][number] | null): string {
+  if (!item) return '';
+  if (item.metadata?.saleType === 'abono' || item.metadata?.repairType) return '';
+  return canonicalImei(item.metadata?.imei) || normalizeImei(item.metadata?.imei);
+}
+
+/** IMEIs de celular que esa venta sacó del anaquel. */
+export function phoneImeisOnTicket(ticket?: SaleTicket | null): string[] {
+  if (!ticket || isCancelledSaleTicket(ticket)) return [];
+  const out: string[] = [];
+  for (const item of ticket.items || []) {
+    const imei = saleItemPhoneImei(item);
+    if (imei && !listHasImei(out, imei)) out.push(imei);
+  }
+  for (const raw of ticket.imeis || []) {
+    const n = canonicalImei(raw) || normalizeImei(raw);
+    if (n && !listHasImei(out, n)) out.push(n);
+  }
+  return out;
+}
+
 /** IMEI que salieron por movimiento de venta (kardex reciente), además de tickets. */
 export function collectSoldImeisFromMovements(movements: InventoryMovement[]): Set<string> {
-  const sold = new Set<string>();
-  for (const mov of movements || []) {
-    const kind = String(mov.type || '')
-      .toLowerCase()
-      .trim();
-    if (kind !== 'venta') continue;
+  const last = new Map<string, string>();
+  const ordered = [...(movements || [])].sort((a, b) =>
+    String(a.timestamp || '').localeCompare(String(b.timestamp || ''))
+  );
+  for (const mov of ordered) {
+    const kind = movementKind(mov.type);
     for (const raw of mov.imeis || []) {
       const n = canonicalImei(raw) || normalizeImei(raw);
-      if (n) sold.add(n);
+      if (!n) continue;
+      if (kind === 'venta' || kind === 'salida') last.set(n, 'venta');
+      else if (looksLikeSaleReverse(mov)) last.set(n, 'reversa');
     }
+  }
+  const sold = new Set<string>();
+  for (const [imei, kind] of last) {
+    if (kind === 'venta') sold.add(imei);
   }
   return sold;
 }
