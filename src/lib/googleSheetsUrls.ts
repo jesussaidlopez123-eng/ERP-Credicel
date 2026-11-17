@@ -1,7 +1,15 @@
 export type GoogleSheetRef = { id: string; gid: string };
 
+export const DEFAULT_REPAIR_PRICE_SHEET_ID = '1xaIQBbZNFCaFBXCRPJoHF8sTj7HfE9NfwMKXWFYdqYQ';
+
 export const DEFAULT_REPAIR_PRICE_SHEET_URL =
-  'https://docs.google.com/spreadsheets/d/1xaIQBbZNFCaFBXCRPJoHF8sTj7HfE9NfwMKXWFYdqYQ/edit?gid=1066474966#gid=1066474966';
+  `https://docs.google.com/spreadsheets/d/${DEFAULT_REPAIR_PRICE_SHEET_ID}/edit?gid=1066474966#gid=1066474966`;
+
+export const ALLOWED_GOOGLE_SHEET_IDS = [DEFAULT_REPAIR_PRICE_SHEET_ID] as const;
+
+export function isAllowedGoogleSheetId(id: string): boolean {
+  return ALLOWED_GOOGLE_SHEET_IDS.includes(String(id || '').trim() as (typeof ALLOWED_GOOGLE_SHEET_IDS)[number]);
+}
 
 export const SHEET_PRIVATE_ERROR =
   'Google pide inicio de sesión: esa hoja está privada. En Google Sheets: Compartir → Acceso general → Cualquiera con el enlace (Lector). Si no quieres abrirla, copia las filas (Modelo y Precio) y pégalas en Pegar tabla.';

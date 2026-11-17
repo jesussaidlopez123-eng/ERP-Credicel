@@ -15,6 +15,7 @@ import {
   isDashDocEmpty,
   mergeDashDocsFromCloud,
   metadataAttachments,
+  normalizeDashDoc,
   sanitizeDashHtml,
   sortCheckedItemsLast,
   sortDashDocs,
@@ -47,6 +48,15 @@ assert.equal(isDashDocEmpty(emptyDashDoc({ title: 'Contrato' })), false);
 const html = sanitizeDashHtml('<p>Hola <script>alert(1)</script><s>viejo</s></p>');
 assert.equal(html.includes('script'), false);
 assert.equal(stripDashHtml('<p>Nota&nbsp;<br>corta</p>').includes('Nota'), true);
+const clicked = sanitizeDashHtml('<p onclick="alert(1)">Hola</p>');
+assert.equal(clicked.toLowerCase().includes('onclick'), false);
+const fromCloud = normalizeDashDoc({
+  id: 'xss',
+  bodyHtml: '<img src=x onerror=alert(1)><p>Nota</p>'
+});
+assert.ok(fromCloud);
+assert.equal(fromCloud.bodyHtml.toLowerCase().includes('onerror'), false);
+assert.equal(fromCloud.bodyHtml.includes('Nota'), true);
 
 const cloud = dashDocForCloud(
   emptyDashDoc({

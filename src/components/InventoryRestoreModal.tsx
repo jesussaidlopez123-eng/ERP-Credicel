@@ -57,7 +57,7 @@ export default function InventoryRestoreModal({ open, currentOperator, onClose, 
 
   const handleApply = async () => {
     if (!report || report.actions.length === 0) return;
-    const denied = authorizeWithOperatorPassword(password, currentOperator);
+    const denied = await authorizeWithOperatorPassword(password, currentOperator);
     if (denied) {
       setAuthError(denied);
       return;

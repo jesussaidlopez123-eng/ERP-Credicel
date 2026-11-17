@@ -1,9 +1,8 @@
 import type { Operator } from '../types';
 import { INITIAL_OPERATORS } from '../data/initialOperators';
+import { stripOperatorSecrets } from './operatorSecrets';
 
-export function operatorPassword(op: Operator | undefined | null): string {
-  return String(op?.password ?? '').trim();
-}
+export { stripOperatorSecrets } from './operatorSecrets';
 
 export function isOperatorRemoved(op: Operator | undefined | null): boolean {
   return Boolean(op && String(op.removedAt || '').trim());
@@ -20,7 +19,6 @@ export function isDemoSeedList(ops: Operator[]): boolean {
     const seed = byId.get(op.id);
     if (!seed) return false;
     if (String(op.username || '').toLowerCase() !== seed.username.toLowerCase()) return false;
-    if (operatorPassword(op) !== operatorPassword(seed)) return false;
   }
   return true;
 }
@@ -29,27 +27,25 @@ function usernameKey(op: Operator | undefined | null): string {
   return String(op?.username || '').trim().toLowerCase();
 }
 
-/** Nube gana en ficha; si la nube viene sin contraseña, se conserva la de la caja. */
+/** Nube gana en ficha. Las contraseñas no se mezclan ni se guardan. */
 export function pickRicherOperator(cloud: Operator, local: Operator): Operator {
-  const password = operatorPassword(cloud) || operatorPassword(local);
   const branchIds =
     Array.isArray(cloud.branchIds) && cloud.branchIds.length > 0
       ? cloud.branchIds
       : local.branchIds;
   const removedAt = cloud.removedAt || local.removedAt;
-  return {
+  return stripOperatorSecrets({
     ...local,
     ...cloud,
     name: cloud.name || local.name,
     username: cloud.username || local.username,
-    password: password || undefined,
     branchIds,
     role: cloud.role || local.role,
     moduleIds: cloud.moduleIds && cloud.moduleIds.length > 0 ? cloud.moduleIds : local.moduleIds,
     isMainAdmin: cloud.isMainAdmin ?? local.isMainAdmin,
     createdAt: cloud.createdAt || local.createdAt,
     removedAt
-  };
+  });
 }
 
 function samePersonInCloud(op: Operator, cloud: Operator[]): boolean {
@@ -67,8 +63,8 @@ export function mergeOperatorLists(
   cloud: Operator[],
   session?: Operator | null
 ): { merged: Operator[]; missingInCloud: Operator[] } {
-  const localList = Array.isArray(local) ? local.filter((o) => o?.id) : [];
-  const cloudList = Array.isArray(cloud) ? cloud.filter((o) => o?.id) : [];
+  const localList = Array.isArray(local) ? local.filter((o) => o?.id).map(stripOperatorSecrets) : [];
+  const cloudList = Array.isArray(cloud) ? cloud.filter((o) => o?.id).map(stripOperatorSecrets) : [];
   const seedLocal = isDemoSeedList(localList);
   const seedIds = new Set(INITIAL_OPERATORS.map((o) => o.id));
 
@@ -96,9 +92,9 @@ export function mergeOperatorLists(
       return;
     }
     if (!allowAdd) return;
-    merged.set(row.id, { ...row });
+    merged.set(row.id, stripOperatorSecrets(row));
     if (!isOperatorRemoved(row) && !samePersonInCloud(row, cloudList)) {
-      missingInCloud.push(row);
+      missingInCloud.push(stripOperatorSecrets(row));
     }
   };
 
@@ -108,7 +104,7 @@ export function mergeOperatorLists(
   }
 
   if (session?.id && !isOperatorRemoved(session)) {
-    absorbLocal(session, true);
+    absorbLocal(stripOperatorSecrets(session), true);
   }
 
   return { merged: Array.from(merged.values()), missingInCloud };
@@ -120,10 +116,12 @@ export function operatorsNeedPersist(previous: Operator[], next: Operator[]): bo
   for (const row of next) {
     const prev = prevMap.get(row.id);
     if (!prev) return true;
-    if (operatorPassword(prev) !== operatorPassword(row)) return true;
     if (prev.username !== row.username || prev.name !== row.name) return true;
     if (prev.role !== row.role) return true;
     if (String(prev.removedAt || '') !== String(row.removedAt || '')) return true;
+    const prevModules = (prev.moduleIds || []).join(',');
+    const nextModules = (row.moduleIds || []).join(',');
+    if (prevModules !== nextModules) return true;
     const prevBranches = (prev.branchIds || []).join(',');
     const nextBranches = (row.branchIds || []).join(',');
     if (prevBranches !== nextBranches) return true;

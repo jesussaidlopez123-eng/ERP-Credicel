@@ -507,7 +507,7 @@ export function DeleteRepairDialog({
 
   const handleConfirm = async () => {
     if (busy) return;
-    const auth = authorizeWithAdminPassword(adminPassword, operators, currentOperator);
+    const auth = await authorizeWithAdminPassword(adminPassword, operators, currentOperator);
     if (auth) {
       setAuthError(auth);
       return;

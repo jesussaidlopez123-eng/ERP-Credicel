@@ -6,8 +6,6 @@ import {
   Key, 
   Edit3, 
   Trash2, 
-  Eye, 
-  EyeOff, 
   Lock, 
   CheckCircle2, 
   X, 
@@ -35,6 +33,13 @@ import {
 import { TicketDraft } from '../lib/escpos';
 import { printThermalTicket } from '../lib/printEscpos';
 import { isAndroidPrintHost } from '../lib/printWindow';
+import {
+  MIN_OPERATOR_PASSWORD_LENGTH,
+  normalizeOperatorUsername,
+  provisionOperatorAccount,
+  updateSignedInPassword
+} from '../lib/operatorAuth';
+import { stripOperatorSecrets } from '../lib/operatorSecrets';
 
 interface SettingsModuleProps {
   operators: Operator[];
@@ -76,9 +81,8 @@ export default function SettingsModule({
   const [confirmNewPassword, setConfirmNewPassword] = useState('');
   const [showNewPassword, setShowNewPassword] = useState(false);
   const [passwordChangeSuccess, setPasswordChangeSuccess] = useState<string | null>(null);
-
-  // Reveal password state in table
-  const [revealedPasswords, setRevealedPasswords] = useState<Record<string, boolean>>({});
+  const [savingUser, setSavingUser] = useState(false);
+  const [savingPassword, setSavingPassword] = useState(false);
 
   // Thermal Printer Configuration States
   const [printerPaperSize, setPrinterPaperSize] = useState<'58mm' | '80mm'>(() => {
@@ -139,14 +143,6 @@ export default function SettingsModule({
     currentOperator.id === 'o1' ||
     (currentOperator.role === 'admin' && currentOperator.username === 'admin');
 
-  // Toggle reveal password for a specific operator in table
-  const togglePasswordVisibility = (opId: string) => {
-    setRevealedPasswords((prev) => ({
-      ...prev,
-      [opId]: !prev[opId],
-    }));
-  };
-
   // Open Create Modal
   const handleOpenCreateModal = () => {
     setEditingOperator(null);
@@ -167,8 +163,8 @@ export default function SettingsModule({
     setEditingOperator(op);
     setFormName(op.name);
     setFormUsername(op.username);
-    setFormPassword(op.password || '');
-    setFormConfirmPassword(op.password || '');
+    setFormPassword('');
+    setFormConfirmPassword('');
     setFormRole(op.role);
     setFormBranchIds(
       (op.branchIds || [])
@@ -206,7 +202,7 @@ export default function SettingsModule({
   };
 
   // Save User (Create or Update)
-  const handleSaveUser = (e: React.FormEvent) => {
+  const handleSaveUser = async (e: React.FormEvent) => {
     e.preventDefault();
     setModalError(null);
 
@@ -234,12 +230,17 @@ export default function SettingsModule({
       return;
     }
 
-    if (!cleanPassword) {
+    if (!editingOperator && !cleanPassword) {
       setModalError('Escriba la contraseña para el usuario.');
       return;
     }
 
-    if (cleanPassword !== formConfirmPassword.trim()) {
+    if (cleanPassword && cleanPassword.length < MIN_OPERATOR_PASSWORD_LENGTH) {
+      setModalError(`La contraseña debe tener al menos ${MIN_OPERATOR_PASSWORD_LENGTH} caracteres.`);
+      return;
+    }
+
+    if (cleanPassword && cleanPassword !== formConfirmPassword.trim()) {
       setModalError('Las contraseñas ingresadas no coinciden. Verifique los campos.');
       return;
     }
@@ -255,42 +256,53 @@ export default function SettingsModule({
       return;
     }
 
-    if (editingOperator) {
-      const updatedList = operators.map((op) => {
-        if (op.id === editingOperator.id) {
-          return {
-            ...op,
-            name: cleanName,
-            username: cleanUsername,
-            password: cleanPassword,
-            role: formRole,
-            branchIds: formBranchIds,
-            moduleIds: cleanModuleIds,
-          };
+    setSavingUser(true);
+    try {
+      if (cleanPassword) {
+        const authError = await provisionOperatorAccount(cleanUsername, cleanPassword);
+        if (authError) {
+          setModalError(authError);
+          return;
         }
-        return op;
-      });
-      onUpdateOperators(updatedList);
-    } else {
-      const newOp: Operator = {
-        id: `op-${Date.now()}`,
-        name: cleanName,
-        username: cleanUsername,
-        password: cleanPassword,
-        role: formRole,
-        branchIds: formBranchIds,
-        moduleIds: cleanModuleIds,
-        isMainAdmin: false,
-        createdAt: new Date().toISOString().split('T')[0],
-      };
-      onUpdateOperators([...operators, newOp]);
-    }
+      }
 
-    setIsUserModalOpen(false);
+      if (editingOperator) {
+        const updatedList = operators.map((op) => {
+          if (op.id === editingOperator.id) {
+            return stripOperatorSecrets({
+              ...op,
+              name: cleanName,
+              username: cleanUsername,
+              role: formRole,
+              branchIds: formBranchIds,
+              moduleIds: cleanModuleIds,
+            });
+          }
+          return stripOperatorSecrets(op);
+        });
+        onUpdateOperators(updatedList);
+      } else {
+        const newOp: Operator = {
+          id: `op-${Date.now()}`,
+          name: cleanName,
+          username: cleanUsername,
+          role: formRole,
+          branchIds: formBranchIds,
+          moduleIds: cleanModuleIds,
+          isMainAdmin: false,
+          createdAt: new Date().toISOString().split('T')[0],
+        };
+        onUpdateOperators([...operators.map(stripOperatorSecrets), stripOperatorSecrets(newOp)]);
+      }
+
+      setIsUserModalOpen(false);
+    } finally {
+      setSavingUser(false);
+    }
   };
 
   // Submit Password Change Only
-  const handleSavePasswordChange = (e: React.FormEvent) => {
+  const handleSavePasswordChange = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!targetPasswordOperator) return;
 
@@ -302,26 +314,35 @@ export default function SettingsModule({
       return;
     }
 
+    if (cleanPass.length < MIN_OPERATOR_PASSWORD_LENGTH) {
+      setModalError(`La contraseña debe tener al menos ${MIN_OPERATOR_PASSWORD_LENGTH} caracteres.`);
+      return;
+    }
+
     if (cleanPass !== confirmNewPassword.trim()) {
       setModalError('Las contraseñas no coinciden.');
       return;
     }
 
-    const updatedList = operators.map((op) => {
-      if (op.id === targetPasswordOperator.id) {
-        return {
-          ...op,
-          password: cleanPass,
-        };
+    setSavingPassword(true);
+    try {
+      const isSelf =
+        normalizeOperatorUsername(targetPasswordOperator.username) ===
+        normalizeOperatorUsername(currentOperator.username);
+      const authError = isSelf
+        ? await updateSignedInPassword(cleanPass)
+        : await provisionOperatorAccount(targetPasswordOperator.username, cleanPass);
+      if (authError) {
+        setModalError(authError);
+        return;
       }
-      return op;
-    });
-
-    onUpdateOperators(updatedList);
-    setPasswordChangeSuccess(`Contraseña de ${targetPasswordOperator.name} actualizada correctamente.`);
-    setTimeout(() => {
-      setIsChangePasswordModalOpen(false);
-    }, 1200);
+      setPasswordChangeSuccess(`Contraseña de ${targetPasswordOperator.name} actualizada en Firebase Auth.`);
+      setTimeout(() => {
+        setIsChangePasswordModalOpen(false);
+      }, 1200);
+    } finally {
+      setSavingPassword(false);
+    }
   };
 
   // Delete User
@@ -426,7 +447,7 @@ export default function SettingsModule({
         <div className="p-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
           <div className="flex items-center gap-2">
             <Users className="w-4 h-4 text-blue-600" />
-            <h3 className="font-extrabold text-sm text-slate-900">Directorio de Usuarios y Contraseñas Registradas</h3>
+            <h3 className="font-extrabold text-sm text-slate-900">Directorio de Usuarios</h3>
           </div>
           <span className="text-xs font-bold text-slate-500 bg-slate-200 px-2.5 py-0.5 rounded-full">
             {filteredOperators.length} Operadores
@@ -442,13 +463,12 @@ export default function SettingsModule({
                 <th className="px-4 py-3.5">Rol de Sistema</th>
                 <th className="px-4 py-3.5">Sucursal Asignada</th>
                 <th className="px-4 py-3.5">Módulos</th>
-                <th className="px-4 py-3.5">Contraseña de Acceso</th>
+                <th className="px-4 py-3.5">Acceso</th>
                 {canManageUsers && <th className="px-4 py-3.5 text-center">Acciones</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
               {filteredOperators.map((op) => {
-                const isRevealed = !!revealedPasswords[op.id];
                 const isCurrentSelf = op.id === currentOperator.id;
 
                 return (
@@ -541,23 +561,10 @@ export default function SettingsModule({
                       </div>
                     </td>
 
-                    {/* Password View/Hide */}
                     <td className="px-4 py-3.5">
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono text-xs font-bold text-slate-800 tracking-wider bg-slate-50 px-2.5 py-1 rounded border border-slate-200 min-w-[80px] text-center">
-                          {isRevealed ? (op.password || '123') : '••••••••'}
-                        </span>
-                        
-                        {canManageUsers && (
-                          <button
-                            onClick={() => togglePasswordVisibility(op.id)}
-                            className="p-1 text-slate-500 hover:text-slate-900 transition-colors"
-                            title={isRevealed ? 'Ocultar contraseña' : 'Ver contraseña'}
-                          >
-                            {isRevealed ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                          </button>
-                        )}
-                      </div>
+                      <span className="font-mono text-[10px] font-bold text-slate-600 tracking-wider bg-slate-50 px-2.5 py-1 rounded border border-slate-200">
+                        Firebase Auth
+                      </span>
                     </td>
 
                     {/* Admin Actions */}
@@ -835,7 +842,7 @@ export default function SettingsModule({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1 flex items-center justify-between">
-                    <span>Contraseña *</span>
+                    <span>{editingOperator ? 'Contraseña (opcional)' : 'Contraseña *'}</span>
                     <button
                       type="button"
                       onClick={() => setShowFormPassword(!showFormPassword)}
@@ -846,25 +853,27 @@ export default function SettingsModule({
                   </label>
                   <input
                     type={showFormPassword ? 'text' : 'password'}
-                    placeholder="••••••••"
+                    placeholder={editingOperator ? 'Dejar vacío para no cambiar' : 'Mínimo 6 caracteres'}
                     value={formPassword}
                     onChange={(e) => setFormPassword(e.target.value)}
                     className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-bold text-slate-900 focus:ring-2 focus:ring-blue-600 focus:outline-none"
-                    required
+                    required={!editingOperator}
+                    minLength={editingOperator ? undefined : MIN_OPERATOR_PASSWORD_LENGTH}
                   />
                 </div>
 
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Confirmar Contraseña *
+                    Confirmar Contraseña {editingOperator ? '' : '*'}
                   </label>
                   <input
                     type={showFormPassword ? 'text' : 'password'}
-                    placeholder="••••••••"
+                    placeholder={editingOperator ? 'Dejar vacío para no cambiar' : 'Repita la contraseña'}
                     value={formConfirmPassword}
                     onChange={(e) => setFormConfirmPassword(e.target.value)}
                     className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-bold text-slate-900 focus:ring-2 focus:ring-blue-600 focus:outline-none"
-                    required
+                    required={!editingOperator}
+                    minLength={editingOperator ? undefined : MIN_OPERATOR_PASSWORD_LENGTH}
                   />
                 </div>
               </div>
@@ -997,9 +1006,10 @@ export default function SettingsModule({
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold shadow-sm cursor-pointer"
+                  disabled={savingUser}
+                  className="px-5 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white rounded-xl text-xs font-bold shadow-sm cursor-pointer"
                 >
-                  {editingOperator ? 'Guardar Cambios' : 'Crear Usuario'}
+                  {savingUser ? 'Guardando…' : editingOperator ? 'Guardar Cambios' : 'Crear Usuario'}
                 </button>
               </div>
 
@@ -1029,7 +1039,8 @@ export default function SettingsModule({
             </div>
 
             <div className="bg-amber-50 p-3 rounded-xl border border-amber-200 text-xs text-amber-900 font-medium">
-              Cambiando contraseña para: <strong className="text-amber-950 font-black">{targetPasswordOperator.name}</strong> (@{targetPasswordOperator.username})
+              La clave se guarda en Firebase Auth, no en la ficha del usuario.
+              Usuario: <strong className="text-amber-950 font-black">{targetPasswordOperator.name}</strong> (@{targetPasswordOperator.username}). Mínimo {MIN_OPERATOR_PASSWORD_LENGTH} caracteres.
             </div>
 
             {passwordChangeSuccess && (
@@ -1065,6 +1076,7 @@ export default function SettingsModule({
                   onChange={(e) => setNewPassword(e.target.value)}
                   className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-bold text-slate-900 focus:ring-2 focus:ring-amber-500 focus:outline-none"
                   required
+                  minLength={MIN_OPERATOR_PASSWORD_LENGTH}
                 />
               </div>
 
@@ -1079,6 +1091,7 @@ export default function SettingsModule({
                   onChange={(e) => setConfirmNewPassword(e.target.value)}
                   className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-bold text-slate-900 focus:ring-2 focus:ring-amber-500 focus:outline-none"
                   required
+                  minLength={MIN_OPERATOR_PASSWORD_LENGTH}
                 />
               </div>
 
@@ -1092,9 +1105,10 @@ export default function SettingsModule({
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold shadow-sm cursor-pointer"
+                  disabled={savingPassword}
+                  className="px-5 py-2 bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white rounded-xl text-xs font-bold shadow-sm cursor-pointer"
                 >
-                  Actualizar Contraseña
+                  {savingPassword ? 'Actualizando…' : 'Actualizar Contraseña'}
                 </button>
               </div>
             </form>

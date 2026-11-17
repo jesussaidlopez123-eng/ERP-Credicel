@@ -1,4 +1,5 @@
 import { initializeApp, getApps, getApp } from 'firebase/app';
+import { getAuth } from 'firebase/auth';
 import {
   getFirestore,
   initializeFirestore,
@@ -21,6 +22,7 @@ import {
   runTransaction,
   type QuerySnapshot
 } from 'firebase/firestore';
+import { stripOperatorSecrets } from './operatorSecrets';
 import firebaseConfigData from '../../firebase-applet-config.json';
 import { Product, SaleTicket, Expense, Operator, RepairPriceItem, AppNotification, InventoryMovement, SesionCaja, CorteXRecord, CreditAccount, RepairRecord, PurchaseDraft } from '../types';
 import { formatTicketFolio, money, newSessionId, newUniqueId } from './ids';
@@ -94,6 +96,9 @@ const firebaseConfig = {
 };
 
 const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApp();
+export const auth = getAuth(app);
+export const firebaseWebApiKey = firebaseConfigData.apiKey;
+export const firebaseAuthDomain = firebaseConfigData.authDomain;
 
 function createFirestore() {
   const databaseId = firebaseConfigData.firestoreDatabaseId || '(default)';
@@ -1873,7 +1878,8 @@ export function subscribeToOperators(
       }
       const loaded: Operator[] = [];
       snapshot.forEach((d) => {
-        loaded.push({ ...(d.data() as Operator), id: d.id });
+        const raw = d.data() as Operator;
+        loaded.push(stripOperatorSecrets({ ...raw, id: d.id }));
       });
       onOperatorsUpdate(loaded);
     },
@@ -1887,7 +1893,9 @@ export function subscribeToOperators(
 export async function saveOperatorToFirestore(operator: Operator) {
   try {
     const docRef = doc(db, OPERATORS_COLLECTION, operator.id);
-    await setDoc(docRef, cleanForFirestore(operator), { merge: true });
+    const payload = cleanForFirestore(stripOperatorSecrets(operator));
+    payload.password = deleteField();
+    await setDoc(docRef, payload, { merge: true });
   } catch (err) {
     console.error('[Firestore] Error saving operator:', err);
     throw err;

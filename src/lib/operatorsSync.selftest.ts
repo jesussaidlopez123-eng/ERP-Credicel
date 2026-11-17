@@ -44,7 +44,7 @@ const encargado: Operator = {
 
 assert.equal(isDemoSeedList(INITIAL_OPERATORS), true);
 assert.equal(isDemoSeedList([admin, cajera]), false);
-assert.equal(isDemoSeedList([{ ...INITIAL_OPERATORS[0], password: 'otra' }, ...INITIAL_OPERATORS.slice(1)]), false);
+assert.equal(isDemoSeedList([{ ...INITIAL_OPERATORS[0], username: 'otra' }, ...INITIAL_OPERATORS.slice(1)]), false);
 
 const incompleteCloud = [admin];
 const localFull = [admin, cajera, encargado];
@@ -55,7 +55,7 @@ assert.deepEqual(
   ['op-gera', 'op-tere'],
   'hay que resubir a quien la nube no tiene'
 );
-assert.equal(recovered.merged.find((o) => o.id === 'op-tere')?.password, 'caja1');
+assert.equal(recovered.merged.find((o) => o.id === 'op-tere')?.password, undefined);
 
 const emptyCloud = mergeOperatorLists(localFull, []);
 assert.equal(emptyCloud.merged.length, 3, 'nube vacía no borra la lista local');
@@ -71,7 +71,7 @@ assert.equal(seedVsCloud.missingInCloud.length, 0, 'el seed no se sube a Firesto
 
 const cloudSinClave: Operator = { ...admin, password: '' };
 const withPassword = pickRicherOperator(cloudSinClave, admin);
-assert.equal(withPassword.password, 'secreto', 'si la nube llega sin clave, se conserva la de la caja');
+assert.equal(withPassword.password, undefined, 'las claves no se mezclan ni se guardan en la ficha');
 
 const sessionOnly = mergeOperatorLists([admin], [admin], cajera);
 assert.ok(sessionOnly.merged.some((o) => o.id === 'op-tere'), 'el usuario de la sesión vuelve a la lista');
@@ -88,7 +88,7 @@ const sameUserNewId = mergeOperatorLists(
 );
 assert.equal(sameUserNewId.merged.length, 1);
 assert.equal(sameUserNewId.merged[0].id, 'op-tere');
-assert.equal(sameUserNewId.merged[0].password, 'caja1');
+assert.equal(sameUserNewId.merged[0].password, undefined);
 assert.equal(sameUserNewId.missingInCloud.length, 0);
 
 assert.equal(operatorsNeedPersist(localFull, localFull), false);

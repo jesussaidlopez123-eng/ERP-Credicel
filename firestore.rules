@@ -1,10 +1,23 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    
-    // Default open access for authenticated / active POS system clients
-    match /{document=**} {
-      allow read, write: if true;
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    match /operators/{operatorId} {
+      allow read: if signedIn();
+      allow delete: if signedIn();
+      allow create, update: if signedIn()
+        && !request.resource.data.keys().hasAny(['password']);
+    }
+
+    match /{collection}/{docId} {
+      allow read, write: if signedIn() && collection != 'operators';
+    }
+
+    match /{collection}/{docId}/{document=**} {
+      allow read, write: if signedIn() && collection != 'operators';
     }
   }
 }

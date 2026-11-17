@@ -7,6 +7,8 @@ import { getStoredOperators, saveStoredOperators, INITIAL_OPERATORS } from './da
 import { ALL_BRANCHES, COMMERCIAL_BRANCHES, hasCashTill } from './data/initialBranches';
 import { resolveOperatorWorkspace } from './lib/roles';
 import { subscribeToOperators, saveOperatorToFirestore, deleteOperatorFromFirestore } from './lib/firebase';
+import { signOutOperator } from './lib/operatorAuth';
+import { stripOperatorSecrets } from './lib/operatorSecrets';
 import { getHermosilloClock } from './lib/shiftHours';
 import {
   mergeOperatorLists,
@@ -44,7 +46,7 @@ export default function App() {
       const saved = localStorage.getItem(SESSION_STORAGE_KEY);
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (parsed?.operator) return parsed.operator;
+        if (parsed?.operator) return stripOperatorSecrets(parsed.operator);
       }
     } catch (e) {
       console.error('Error restoring operator session', e);
@@ -64,14 +66,15 @@ export default function App() {
   const restoredOperatorIdsRef = useRef<Set<string>>(new Set());
 
   const persistSession = (operator: Operator, branch: Branch) => {
-    setCurrentOperator(operator);
+    const safeOperator = stripOperatorSecrets(operator);
+    setCurrentOperator(safeOperator);
     setCurrentBranch(branch);
     try {
       const saved = localStorage.getItem(SESSION_STORAGE_KEY);
       const parsed = saved ? JSON.parse(saved) : {};
       localStorage.setItem(
         SESSION_STORAGE_KEY,
-        JSON.stringify({ ...parsed, authenticated: true, branch, operator })
+        JSON.stringify({ ...parsed, authenticated: true, branch, operator: safeOperator })
       );
     } catch {
       // ignore
@@ -79,6 +82,7 @@ export default function App() {
   };
 
   useEffect(() => {
+    if (!isAuthenticated) return;
     const unsubscribe = subscribeToOperators((firestoreOps) => {
       const local = operatorsRef.current;
       const session = currentOperatorRef.current;
@@ -115,7 +119,7 @@ export default function App() {
       }
     });
     return () => unsubscribe();
-  }, []);
+  }, [isAuthenticated]);
 
   // Listen for browser print events (window.print, kiosk printing, or shortcut Ctrl+P)
   useEffect(() => {
@@ -163,12 +167,13 @@ export default function App() {
   }, []);
 
   const handleUpdateOperators = async (newOperators: Operator[]) => {
+    const sanitized = (newOperators || []).map((op) => stripOperatorSecrets(op));
     // Detect removed operators by comparing old and new operator IDs
-    const newIds = new Set(newOperators.map((o) => o.id));
+    const newIds = new Set(sanitized.map((o) => o.id));
     const deletedOperators = operators.filter((o) => !newIds.has(o.id));
 
-    setOperators(newOperators);
-    saveStoredOperators(newOperators);
+    setOperators(sanitized);
+    saveStoredOperators(sanitized);
 
     // 1. Permanently delete removed operators from Firestore
     for (const delOp of deletedOperators) {
@@ -181,7 +186,7 @@ export default function App() {
     }
 
     // 2. Save created or modified operators to Firestore
-    for (const op of newOperators) {
+    for (const op of sanitized) {
       try {
         await saveOperatorToFirestore(op);
       } catch (err) {
@@ -190,7 +195,7 @@ export default function App() {
     }
 
     if (currentOperator) {
-      const updatedSelf = newOperators.find((op) => op.id === currentOperator.id);
+      const updatedSelf = sanitized.find((op) => op.id === currentOperator.id);
       if (updatedSelf) {
         persistSession(
           updatedSelf,
@@ -201,15 +206,16 @@ export default function App() {
   };
 
   const handleLogin = (branch: Branch, operator: Operator) => {
-    const workspace = resolveOperatorWorkspace(operator, branch, ALL_BRANCHES);
+    const safeOperator = stripOperatorSecrets(operator);
+    const workspace = resolveOperatorWorkspace(safeOperator, branch, ALL_BRANCHES);
     setCurrentBranch(workspace);
-    setCurrentOperator(operator);
+    setCurrentOperator(safeOperator);
     setIsAuthenticated(true);
 
     try {
       localStorage.setItem(
         SESSION_STORAGE_KEY,
-        JSON.stringify({ authenticated: true, branch: workspace, operator })
+        JSON.stringify({ authenticated: true, branch: workspace, operator: safeOperator })
       );
 
       if (hasCashTill(workspace.id)) {
@@ -217,7 +223,7 @@ export default function App() {
         const shiftLoginKey = `erp_shift_login_${workspace.id}_${todayIso}`;
         const nowTime = new Date().toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit', hour12: true });
         localStorage.setItem(shiftLoginKey, JSON.stringify({
-          operatorName: operator.name,
+          operatorName: safeOperator.name,
           time: nowTime,
           timestamp: new Date().toISOString()
         }));
@@ -231,6 +237,7 @@ export default function App() {
     setIsAuthenticated(false);
     setCurrentBranch(null);
     setCurrentOperator(null);
+    void signOutOperator();
 
     try {
       localStorage.removeItem(SESSION_STORAGE_KEY);

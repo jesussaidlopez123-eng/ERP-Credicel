@@ -67,7 +67,7 @@ Sin ese clic, al llegar al tope del día la nube se pausa hasta ~medianoche (hor
 
 - **Reloj:** si la fecha de la computadora se atrasa, el sistema usa la última hora buena y avisa. Un equipo mal configurado no manda ventas al día equivocado.
 - **La nube vacía no borra la pantalla:** si Firestore no responde, se conserva lo del equipo.
-- **Usuarios:** la nube no sustituye la lista de la caja. Cada equipo reescribe en Firestore a los operadores que todavía tiene.
+- **Usuarios:** la nube no sustituye la lista de la caja. Cada equipo reescribe en Firestore a los operadores que todavía tiene. Las contraseñas **ya no van en Firestore** ni en el navegador: el acceso es Firebase Authentication.
 - **Cortes:** el sistema ya no borra cortes guardados; si hay que revertir uno, se marca como `reverted`.
 - **Navegador sin IndexedDB:** cae a un modo reducido y avisa que conviene subir el día antes de cerrar.
 
@@ -87,7 +87,7 @@ npm run dev
 
 La app queda en `http://127.0.0.1:43127`.
 
-Los operadores y contraseñas viven en **Usuarios** (Firestore) y también en cada caja. Si la nube vuelve incompleta (cuota o un recorte), **esa computadora no borra a nadie del inicio de sesión**: junta la lista local con la de Firestore y **vuelve a subir** a quien le falte. No borres datos del navegador: ahí está el respaldo de usuarios de esa tienda. Un alta de baja hecha por el admin queda marcada y no se resucita sola. No hay usuarios de demostración en producción.
+Los operadores viven en **Usuarios** (Firestore) y también en cada caja; las contraseñas solo en **Firebase Authentication**. Si la nube vuelve incompleta (cuota o un recorte), **esa computadora no borra a nadie del inicio de sesión**: junta la lista local con la de Firestore y **vuelve a subir** a quien le falte (sin claves). No borres datos del navegador: ahí está el respaldo de usuarios de esa tienda. Un alta de baja hecha por el admin queda marcada y no se resucita sola. No hay usuarios de demostración en producción. La clave debe tener **al menos 6 caracteres**. El primer ingreso como `admin` crea esa cuenta de Auth si aún no existe; el resto de cajeros se dan de alta en Configuración.
 
 Roles: **Administrador** (todo el menú), **Encargado** (notas, punto de venta, inventario, ventas y cortes) y **Cajero** (solo punto de venta). Un administrador puede **cambiar la sucursal** de un usuario y **marcar a qué módulos entra**. Si no se eligen módulos, se usan los del rol. Usuarios queda solo para administradores. Si el usuario tiene más de una sucursal, la elige al iniciar sesión.
 
@@ -130,4 +130,6 @@ Las reparaciones en taller ahora también se sincronizan en la nube (`repairReco
 
 ## Seguridad
 
-Las reglas actuales de Firestore permiten lectura y escritura abiertas. Las contraseñas de operadores se guardan en texto plano. No uses esto en producción sin autenticación real y reglas por sucursal.
+El inicio de sesión usa **Firebase Authentication** (correo interno `{usuario}@effective-airline-9gtt6.firebaseapp.com`). Firestore y Storage en este repo piden `request.auth != null`. Las fichas de `operators` no pueden guardar el campo `password`.
+
+Activa **Correo/contraseña** en [Firebase Authentication](https://console.firebase.google.com/project/effective-airline-9gtt6/authentication/providers) antes de usarlo en caja. **No despliegues** `firestore.rules` a producción hasta que las tabletas ya entren con Auth: si las reglas nuevas llegan antes, las cajas con la app vieja (login solo en pantalla) se quedan sin nube.

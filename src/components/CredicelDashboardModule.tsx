@@ -439,7 +439,7 @@ export default function CredicelDashboardModule({
     const frame = window.requestAnimationFrame(() => {
       const node = bodyRef.current;
       if (!node) return;
-      node.innerHTML = html;
+      node.innerHTML = sanitizeDashHtml(html);
       stampLiveNoteBody(node, draft.createdAt);
     });
     return () => window.cancelAnimationFrame(frame);

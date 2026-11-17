@@ -260,9 +260,9 @@ function InventoryModule({
     setIsSecurityModalOpen(true);
   };
 
-  const handleConfirmSecurityAuth = (e: React.FormEvent) => {
+  const handleConfirmSecurityAuth = async (e: React.FormEvent) => {
     e.preventDefault();
-    const authError = authorizeWithOperatorPassword(securityPassword, currentOperator);
+    const authError = await authorizeWithOperatorPassword(securityPassword, currentOperator);
     if (authError) {
       setSecurityError(authError);
       return;

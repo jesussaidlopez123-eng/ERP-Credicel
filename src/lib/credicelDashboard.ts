@@ -49,7 +49,7 @@ export function normalizeDashDoc(raw: unknown): CredicelDashDoc | null {
   return emptyDashDoc({
     id: String(row.id),
     title: String(row.title || ''),
-    bodyHtml: String(row.bodyHtml || ''),
+    bodyHtml: sanitizeDashHtml(String(row.bodyHtml || '')),
     items: Array.isArray(row.items)
       ? row.items.map((item) => ({
           id: String(item.id || ''),
@@ -110,8 +110,15 @@ export function stripDashHtml(html: string): string {
 
 const ALLOWED_TAGS = new Set(['B', 'I', 'S', 'STRIKE', 'U', 'BR', 'DIV', 'P', 'SPAN', 'STRONG', 'EM']);
 
+function stripUnsafeDashAttrs(html: string): string {
+  return String(html || '')
+    .replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, '')
+    .replace(/on\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/\s(href|src)\s*=\s*(["']?)\s*(javascript:|data:)/gi, ' $1=$2');
+}
+
 export function sanitizeDashHtml(html: string): string {
-  const raw = String(html || '');
+  const raw = stripUnsafeDashAttrs(String(html || ''));
   if (!raw.trim()) return '';
   if (typeof DOMParser === 'undefined') {
     return raw.replace(/<(?!\/?(?:b|i|s|strike|u|br|div|p|span|strong|em)\b)[^>]*>/gi, '');
@@ -130,7 +137,10 @@ export function sanitizeDashHtml(html: string): string {
         continue;
       }
       [...el.attributes].forEach((attr) => {
-        if (attr.name === 'data-at' || attr.name === 'data-date') return;
+        if (attr.name === 'data-at' || attr.name === 'data-date') {
+          if (/javascript:|data:/i.test(attr.value)) el.removeAttribute(attr.name);
+          return;
+        }
         if (attr.name === 'class' && /\bdash-note-line\b/.test(attr.value)) {
           el.className = 'dash-note-line';
           return;

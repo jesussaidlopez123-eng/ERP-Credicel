@@ -14,6 +14,8 @@ import {
 } from '../data/initialBranches';
 import { normalizeRole, roleLabel } from '../lib/roles';
 import { isAfterCashClose } from '../lib/shiftHours';
+import { signInOperator } from '../lib/operatorAuth';
+import { stripOperatorSecrets } from '../lib/operatorSecrets';
 
 interface LoginProps {
   onLogin: (branch: Branch, operator: Operator) => void;
@@ -31,6 +33,7 @@ export default function Login({
   const [password, setPassword] = useState<string>('');
   const [showPassword, setShowPassword] = useState<boolean>(false);
   const [error, setError] = useState<string>('');
+  const [submitting, setSubmitting] = useState<boolean>(false);
 
   const safeOperators = Array.isArray(operators) && operators.length > 0 ? operators : INITIAL_OPERATORS;
   const safeBranches = Array.isArray(branches) && branches.length > 0 ? branches : COMMERCIAL_BRANCHES;
@@ -57,7 +60,7 @@ export default function Login({
     return safeBranches.find((b) => b.id === preferred) || safeBranches[0];
   }, [selectedOperator, safeBranches, selectedBranchId]);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
 
@@ -78,23 +81,19 @@ export default function Login({
       return;
     }
 
-    // Strict Password Validation against configured operator password
-    const expectedPassword = operator.password;
-
-    if (!expectedPassword) {
-      setError('Este operador no tiene contraseña configurada. Pide al administrador que la asigne.');
-      return;
+    setSubmitting(true);
+    try {
+      await signInOperator(operator.username, password);
+      onLogin(
+        normalizeRole(operator.role) === 'admin' ? ADMIN_WORKSPACE : assignedBranch,
+        stripOperatorSecrets(operator)
+      );
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'No se pudo iniciar sesión.';
+      setError(message);
+    } finally {
+      setSubmitting(false);
     }
-
-    if (password !== expectedPassword) {
-      setError(`❌ Contraseña incorrecta para '${operator.name}'. Verifique sus credenciales.`);
-      return;
-    }
-
-    onLogin(
-      normalizeRole(operator.role) === 'admin' ? ADMIN_WORKSPACE : assignedBranch,
-      operator
-    );
   };
 
   const getRoleBadge = (role: string) => {
@@ -254,9 +253,10 @@ export default function Login({
             {/* Submit Button */}
             <button
               type="submit"
-              className="w-full flex items-center justify-center gap-2 bg-[#0047AB] hover:bg-[#003d93] text-white py-2.5 px-4 rounded-lg text-sm font-semibold transition-colors cursor-pointer mt-1"
+              disabled={submitting}
+              className="w-full flex items-center justify-center gap-2 bg-[#0047AB] hover:bg-[#003d93] disabled:opacity-60 text-white py-2.5 px-4 rounded-lg text-sm font-semibold transition-colors cursor-pointer mt-1"
             >
-              <span>Ingresar</span>
+              <span>{submitting ? 'Verificando…' : 'Ingresar'}</span>
               <ArrowRight className="w-4 h-4" />
             </button>
 
@@ -266,7 +266,7 @@ export default function Login({
 
         {/* Footer */}
         <div className="bg-slate-50 px-4 py-2 border-t border-slate-200 text-[11px] text-slate-400 text-center">
-          Matriz · Navojoa · Huatabampo
+          Matriz · Huatabampo
         </div>
 
       </div>

@@ -418,7 +418,7 @@ function SalesModule({
 
   const handleConfirmDeleteMovement = async () => {
     if (!pendingDelete) return;
-    const authError = authorizeWithAdminPassword(deleteAdminPassword, operators, currentOperator);
+    const authError = await authorizeWithAdminPassword(deleteAdminPassword, operators, currentOperator);
     if (authError) {
       setDeleteAuthError(authError);
       return;
