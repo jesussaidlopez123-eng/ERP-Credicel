@@ -5,19 +5,174 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    function posClaim() {
+      return signedIn() && request.auth.token.pos == true;
+    }
+
+    function bootstrapAdmin() {
+      return signedIn()
+        && request.auth.token.email == 'admin@effective-airline-9gtt6.firebaseapp.com';
+    }
+
+    function isPosUser() {
+      return posClaim() || bootstrapAdmin();
+    }
+
+    function tokenRole() {
+      return posClaim() && request.auth.token.role is string
+        ? request.auth.token.role
+        : (bootstrapAdmin() ? 'admin' : '');
+    }
+
+    function isAdmin() {
+      return isPosUser() && tokenRole() == 'admin';
+    }
+
+    function isManager() {
+      return isPosUser() && tokenRole() in ['admin', 'manager'];
+    }
+
+    function tokenBranches() {
+      return request.auth.token.branches is list
+        ? request.auth.token.branches
+        : [];
+    }
+
+    function canAccessBranch(bid) {
+      return isAdmin()
+        || bid == 'all'
+        || 'all' in tokenBranches()
+        || bid in tokenBranches();
+    }
+
+    function resourceBranch() {
+      return resource.data.keys().hasAny(['sucursal_id'])
+        && resource.data.sucursal_id is string
+        && resource.data.sucursal_id != ''
+        ? resource.data.sucursal_id
+        : (resource.data.keys().hasAny(['branchId']) && resource.data.branchId is string
+            ? resource.data.branchId
+            : '');
+    }
+
+    function requestBranch() {
+      return request.resource.data.keys().hasAny(['sucursal_id'])
+        && request.resource.data.sucursal_id is string
+        && request.resource.data.sucursal_id != ''
+        ? request.resource.data.sucursal_id
+        : (request.resource.data.keys().hasAny(['branchId']) && request.resource.data.branchId is string
+            ? request.resource.data.branchId
+            : '');
+    }
+
+    function canWriteBranchDoc() {
+      return isPosUser()
+        && (isAdmin() || canAccessBranch(requestBranch()))
+        && (resource == null || isAdmin() || canAccessBranch(resourceBranch()));
+    }
+
+    function noPasswordField() {
+      return !request.resource.data.keys().hasAny(['password']);
+    }
+
     match /operators/{operatorId} {
-      allow read: if signedIn();
-      allow delete: if signedIn();
-      allow create, update: if signedIn()
-        && !request.resource.data.keys().hasAny(['password']);
+      allow read: if isPosUser();
+      allow create, update: if isAdmin() && noPasswordField();
+      allow delete: if isAdmin();
     }
 
-    match /{collection}/{docId} {
-      allow read, write: if signedIn() && collection != 'operators';
+    match /operatorAccess/{uid} {
+      allow read: if isPosUser() && (request.auth.uid == uid || isAdmin());
+      allow write: if false;
     }
 
-    match /{collection}/{docId}/{document=**} {
-      allow read, write: if signedIn() && collection != 'operators';
+    match /ventas/{id} {
+      allow read: if isPosUser();
+      allow write: if canWriteBranchDoc();
+    }
+    match /sales/{id} {
+      allow read: if isPosUser();
+      allow write: if canWriteBranchDoc();
+    }
+    match /gastos/{id} {
+      allow read: if isPosUser();
+      allow write: if canWriteBranchDoc();
+    }
+    match /expenses/{id} {
+      allow read: if isPosUser();
+      allow write: if canWriteBranchDoc();
+    }
+    match /sesiones_caja/{id} {
+      allow read: if isPosUser();
+      allow write: if canWriteBranchDoc();
+    }
+    match /corteXRecords/{id} {
+      allow read: if isPosUser();
+      allow write: if canWriteBranchDoc();
+    }
+    match /notifications/{id} {
+      allow read: if isPosUser();
+      allow write: if canWriteBranchDoc();
+    }
+    match /inventoryMovements/{id} {
+      allow read: if isPosUser();
+      allow write: if canWriteBranchDoc();
+    }
+    match /creditAccounts/{id} {
+      allow read: if isPosUser();
+      allow write: if canWriteBranchDoc();
+    }
+    match /repairRecords/{id} {
+      allow read: if isPosUser();
+      allow write: if canWriteBranchDoc();
+    }
+    match /repairDeletions/{id} {
+      allow read: if isPosUser();
+      allow write: if isAdmin();
+    }
+
+    match /branchCashFunds/{branchId} {
+      allow read: if isPosUser();
+      allow write: if isPosUser() && canAccessBranch(branchId);
+    }
+    match /branchOpenSessions/{branchId} {
+      allow read: if isPosUser();
+      allow write: if isPosUser() && canAccessBranch(branchId);
+    }
+
+    match /products/{id} {
+      allow read, write: if isPosUser();
+    }
+    match /repairPrices/{id} {
+      allow read: if isPosUser();
+      allow write: if isAdmin();
+    }
+    match /meta/{id} {
+      allow read, write: if isPosUser();
+    }
+    match /folioCounters/{id} {
+      allow read, write: if isPosUser();
+    }
+
+    match /purchaseDrafts/{id} {
+      allow read, write: if isAdmin();
+    }
+    match /dailyBackups/{id} {
+      allow read, write: if isAdmin();
+    }
+
+    match /credicelDashboardDocs/{id} {
+      allow read, write: if isManager();
+    }
+    match /credicelDashboardBlobs/{id} {
+      allow read, write: if isManager();
+    }
+    match /agendaTasks/{id} {
+      allow read, write: if isManager();
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
     }
   }
 }

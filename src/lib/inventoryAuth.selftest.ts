@@ -1,5 +1,5 @@
 import { authorizeWithAdminPassword, authorizeWithOperatorPassword } from './inventoryAuth.ts';
-import { setIdentityToolkitClientForTests } from './operatorAuth.ts';
+import { setVerifyOperatorPasswordForTests } from './operatorAuth.ts';
 import type { Operator } from '../types.ts';
 
 function assert(cond: unknown, msg: string) {
@@ -14,13 +14,9 @@ const op: Operator = {
   role: 'admin'
 };
 
-setIdentityToolkitClientForTests(async (_path, body) => {
-  const email = String(body.email || '');
-  const password = String(body.password || '');
-  if (password === 'clave-real' && email.startsWith('admin@')) {
-    return { ok: true, data: { idToken: 'token' } };
-  }
-  return { ok: false, data: { error: { message: 'INVALID_PASSWORD' } } };
+setVerifyOperatorPasswordForTests(async (username, password) => {
+  if (password === 'clave-real' && username === 'admin') return null;
+  return 'Usuario o contraseña incorrectos.';
 });
 
 assert(
@@ -55,5 +51,5 @@ assert(
   'clave admin incorrecta no autoriza'
 );
 
-setIdentityToolkitClientForTests();
+setVerifyOperatorPasswordForTests();
 console.log('inventoryAuth.selftest ok');

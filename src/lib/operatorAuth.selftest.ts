@@ -5,7 +5,8 @@ import {
   normalizeOperatorUsername,
   operatorAuthEmail,
   provisionOperatorAccount,
-  setIdentityToolkitClientForTests,
+  setProvisionOperatorAccountForTests,
+  setVerifyOperatorPasswordForTests,
   verifyOperatorPassword
 } from './operatorAuth.ts';
 
@@ -15,27 +16,20 @@ assert.equal(MIN_OPERATOR_PASSWORD_LENGTH, 6);
 assert.match(mapAuthError('WEAK_PASSWORD'), /6 caracteres/);
 assert.match(mapAuthError('OPERATION_NOT_ALLOWED'), /Correo\/contraseña/);
 assert.equal(mapAuthError('INVALID_PASSWORD'), 'Usuario o contraseña incorrectos.');
+assert.match(mapAuthError('permission-denied'), /administrador/);
 
-setIdentityToolkitClientForTests(async (path, body) => {
-  const email = String(body.email || '');
-  const password = String(body.password || '');
-  if (path === 'accounts:signInWithPassword') {
-    if (password === 'clave-real' && email.startsWith('admin@')) {
-      return { ok: true, data: { idToken: 'token' } };
-    }
-    return { ok: false, data: { error: { message: 'INVALID_PASSWORD' } } };
-  }
-  if (path === 'accounts:signUp') {
-    if (email.startsWith('tere@') && password.length >= 6) {
-      return { ok: true, data: { idToken: 'nuevo' } };
-    }
-    return { ok: false, data: { error: { message: 'EMAIL_EXISTS' } } };
-  }
-  return { ok: false, data: { error: { message: 'INVALID_PASSWORD' } } };
+setVerifyOperatorPasswordForTests(async (username, password) => {
+  if (password === 'clave-real' && username === 'admin') return null;
+  return 'Usuario o contraseña incorrectos.';
+});
+setProvisionOperatorAccountForTests(async ({ username, password }) => {
+  if (username === 'tere' && password.length >= 6) return null;
+  if (username === 'admin') return 'Ese usuario ya tiene cuenta de acceso. Pídele que inicie sesión y cambie su contraseña.';
+  return 'Solo un administrador con sesión puede crear o cambiar cuentas.';
 });
 
 const ok = await verifyOperatorPassword('admin', 'clave-real');
-assert.equal(ok, null, 'la clave correcta pasa por Identity Toolkit');
+assert.equal(ok, null, 'la clave correcta se verifica sin crear cuentas');
 
 const bad = await verifyOperatorPassword('admin', 'otra');
 assert.equal(bad, 'Usuario o contraseña incorrectos.');
@@ -49,5 +43,6 @@ assert.equal(created, null);
 const exists = await provisionOperatorAccount('admin', 'clave-real');
 assert.match(String(exists), /ya tiene cuenta/);
 
-setIdentityToolkitClientForTests();
+setVerifyOperatorPasswordForTests();
+setProvisionOperatorAccountForTests();
 console.log('operatorAuth.selftest: ok');

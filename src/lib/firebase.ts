@@ -1,5 +1,6 @@
 import { initializeApp, getApps, getApp } from 'firebase/app';
 import { getAuth } from 'firebase/auth';
+import { getFunctions } from 'firebase/functions';
 import {
   getFirestore,
   initializeFirestore,
@@ -96,8 +97,9 @@ const firebaseConfig = {
 };
 
 const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApp();
+export const firebaseApp = app;
 export const auth = getAuth(app);
-export const firebaseWebApiKey = firebaseConfigData.apiKey;
+export const cloudFunctions = getFunctions(app, 'us-central1');
 export const firebaseAuthDomain = firebaseConfigData.authDomain;
 
 function createFirestore() {

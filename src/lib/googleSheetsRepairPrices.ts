@@ -76,11 +76,25 @@ function assertCsvBody(text: string, finalUrl = ''): string {
   return text;
 }
 
+async function currentIdToken(): Promise<string> {
+  try {
+    const { auth } = await import('./firebase');
+    return (await auth.currentUser?.getIdToken()) || '';
+  } catch {
+    return '';
+  }
+}
+
 async function fetchCsvViaProxy(ref: GoogleSheetRef): Promise<string[][] | null> {
   if (typeof fetch !== 'function') return null;
+  const token = await currentIdToken();
+  if (!token) return null;
   const proxy = `/api/google-sheet-csv?id=${encodeURIComponent(ref.id)}&gid=${encodeURIComponent(ref.gid)}`;
   try {
-    const res = await fetch(proxy, { redirect: 'follow' });
+    const res = await fetch(proxy, {
+      redirect: 'follow',
+      headers: { Authorization: `Bearer ${token}` }
+    });
     if (res.status === 401 || res.status === 403) throw new Error(SHEET_PRIVATE_ERROR);
     if (!res.ok) return null;
     const contentType = String(res.headers.get('content-type') || '').toLowerCase();

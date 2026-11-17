@@ -37,6 +37,7 @@ import {
   MIN_OPERATOR_PASSWORD_LENGTH,
   normalizeOperatorUsername,
   provisionOperatorAccount,
+  setRemoteOperatorPassword,
   updateSignedInPassword
 } from '../lib/operatorAuth';
 import { stripOperatorSecrets } from '../lib/operatorSecrets';
@@ -258,8 +259,13 @@ export default function SettingsModule({
 
     setSavingUser(true);
     try {
+      const operatorId = editingOperator?.id || `op-${Date.now()}`;
       if (cleanPassword) {
-        const authError = await provisionOperatorAccount(cleanUsername, cleanPassword);
+        const authError = await provisionOperatorAccount(cleanUsername, cleanPassword, {
+          role: formRole,
+          branchIds: formRole === 'admin' ? ['all'] : formBranchIds,
+          operatorId
+        });
         if (authError) {
           setModalError(authError);
           return;
@@ -283,7 +289,7 @@ export default function SettingsModule({
         onUpdateOperators(updatedList);
       } else {
         const newOp: Operator = {
-          id: `op-${Date.now()}`,
+          id: operatorId,
           name: cleanName,
           username: cleanUsername,
           role: formRole,
@@ -331,7 +337,7 @@ export default function SettingsModule({
         normalizeOperatorUsername(currentOperator.username);
       const authError = isSelf
         ? await updateSignedInPassword(cleanPass)
-        : await provisionOperatorAccount(targetPasswordOperator.username, cleanPass);
+        : await setRemoteOperatorPassword(targetPasswordOperator.username, cleanPass);
       if (authError) {
         setModalError(authError);
         return;

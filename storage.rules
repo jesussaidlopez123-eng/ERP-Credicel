@@ -1,8 +1,23 @@
 rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
+    function signedIn() {
+      return request.auth != null;
+    }
+    function isManager() {
+      return signedIn()
+        && (
+          (request.auth.token.pos == true && request.auth.token.role in ['admin', 'manager'])
+          || request.auth.token.email == 'admin@effective-airline-9gtt6.firebaseapp.com'
+        );
+    }
+
+    match /credicel-dashboard/{allPaths=**} {
+      allow read, write: if isManager();
+    }
+
     match /{allPaths=**} {
-      allow read, write: if request.auth != null;
+      allow read, write: if false;
     }
   }
 }

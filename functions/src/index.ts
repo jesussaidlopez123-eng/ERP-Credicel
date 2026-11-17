@@ -203,3 +203,177 @@ export const scheduledMidnightCleanup = functions.pubsub
 
     return null;
   });
+
+const BOOTSTRAP_EMAIL = 'admin@effective-airline-9gtt6.firebaseapp.com';
+const AUTH_DOMAIN = 'effective-airline-9gtt6.firebaseapp.com';
+
+function callerIsAdmin(context: functions.https.CallableContext): boolean {
+  const token = context.auth?.token as Record<string, unknown> | undefined;
+  if (!context.auth || !token) return false;
+  if (String(token.email || '').toLowerCase() === BOOTSTRAP_EMAIL) return true;
+  return token.pos === true && token.role === 'admin';
+}
+
+function normalizeUsername(username: string): string {
+  return String(username || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, '')
+    .replace(/[^a-z0-9._-]/g, '');
+}
+
+function operatorEmail(username: string): string {
+  return `${normalizeUsername(username)}@${AUTH_DOMAIN}`;
+}
+
+function claimsFor(role: string, branchIds: unknown, operatorId: string) {
+  const cleanRole = role === 'admin' || role === 'manager' ? role : 'cashier';
+  const listed = Array.isArray(branchIds)
+    ? branchIds.map((id) => String(id || '').trim()).filter(Boolean)
+    : [];
+  const branches =
+    cleanRole === 'admin' || listed.includes('all')
+      ? ['all', 'b-matriz', 'b-huatabampo', 'b-navojoa']
+      : listed;
+  return { pos: true, role: cleanRole, branches, operatorId: operatorId || '' };
+}
+
+async function upsertAuthUser(
+  email: string,
+  password: string,
+  claims: ReturnType<typeof claimsFor>
+): Promise<string> {
+  try {
+    const existing = await admin.auth().getUserByEmail(email);
+    if (password) {
+      await admin.auth().updateUser(existing.uid, { password });
+    }
+    await admin.auth().setCustomUserClaims(existing.uid, claims);
+    return existing.uid;
+  } catch (err) {
+    const code = String((err as { code?: string }).code || '');
+    if (code !== 'auth/user-not-found') throw err;
+    const created = await admin.auth().createUser({
+      email,
+      password,
+      emailVerified: false,
+      disabled: false
+    });
+    await admin.auth().setCustomUserClaims(created.uid, claims);
+    return created.uid;
+  }
+}
+
+async function writeOperatorAccess(
+  uid: string,
+  payload: { operatorId: string; username: string; role: string; branchIds: string[]; email: string }
+) {
+  await resolveDb()
+    .collection('operatorAccess')
+    .doc(uid)
+    .set(
+      {
+        ...payload,
+        updatedAt: new Date().toISOString()
+      },
+      { merge: true }
+    );
+}
+
+/** Bloquea el alta desde el SDK/REST del navegador. El Admin SDK sí puede crear usuarios. */
+export const blockClientSignup = functions.auth.user().beforeCreate(() => {
+  throw new functions.auth.HttpsError(
+    'permission-denied',
+    'Solo un administrador puede crear cuentas de caja.'
+  );
+});
+
+export const refreshMyAccess = functions.https.onCall(async (_data, context) => {
+  if (!context.auth) {
+    throw new functions.https.HttpsError('unauthenticated', 'Inicia sesión.');
+  }
+  const email = String(context.auth.token.email || '').toLowerCase();
+  const username = email.split('@')[0];
+  const db = resolveDb();
+  const ops = await db.collection('operators').get();
+  let match: { id: string; role?: string; branchIds?: string[]; username?: string; removedAt?: string } | null =
+    null;
+  ops.forEach((docSnap) => {
+    const data = docSnap.data() as { username?: string; role?: string; branchIds?: string[]; removedAt?: string };
+    if (String(data.username || '').toLowerCase() !== username) return;
+    if (String(data.removedAt || '').trim()) return;
+    match = { id: docSnap.id, ...data };
+  });
+  if (!match && email === BOOTSTRAP_EMAIL) {
+    match = { id: 'o1', role: 'admin', branchIds: ['all'], username: 'admin' };
+  }
+  if (!match) {
+    throw new functions.https.HttpsError(
+      'permission-denied',
+      'Este correo no está en la lista de operadores.'
+    );
+  }
+  const claims = claimsFor(String(match.role || 'cashier'), match.branchIds, match.id);
+  await admin.auth().setCustomUserClaims(context.auth.uid, claims);
+  await writeOperatorAccess(context.auth.uid, {
+    operatorId: match.id,
+    username,
+    role: claims.role,
+    branchIds: claims.branches,
+    email
+  });
+  return { role: claims.role, branches: claims.branches };
+});
+
+export const createOperatorAccount = functions.https.onCall(async (data, context) => {
+  if (!callerIsAdmin(context)) {
+    throw new functions.https.HttpsError(
+      'permission-denied',
+      'Solo un administrador puede crear cuentas.'
+    );
+  }
+  const username = normalizeUsername(String(data?.username || ''));
+  const password = String(data?.password || '').trim();
+  if (!username) {
+    throw new functions.https.HttpsError('invalid-argument', 'Falta el usuario.');
+  }
+  if (password.length < 6) {
+    throw new functions.https.HttpsError('invalid-argument', 'La contraseña debe tener al menos 6 caracteres.');
+  }
+  const role = String(data?.role || 'cashier');
+  const branchIds = Array.isArray(data?.branchIds) ? data.branchIds : [];
+  const operatorId = String(data?.operatorId || '');
+  const email = operatorEmail(username);
+  const claims = claimsFor(role, branchIds, operatorId);
+  const uid = await upsertAuthUser(email, password, claims);
+  await writeOperatorAccess(uid, {
+    operatorId,
+    username,
+    role: claims.role,
+    branchIds: claims.branches,
+    email
+  });
+  return { uid, email };
+});
+
+export const setOperatorPassword = functions.https.onCall(async (data, context) => {
+  if (!context.auth) {
+    throw new functions.https.HttpsError('unauthenticated', 'Inicia sesión.');
+  }
+  const username = normalizeUsername(String(data?.username || ''));
+  const password = String(data?.password || '').trim();
+  if (!username || password.length < 6) {
+    throw new functions.https.HttpsError('invalid-argument', 'Usuario o contraseña inválidos.');
+  }
+  const email = operatorEmail(username);
+  const selfEmail = String(context.auth.token.email || '').toLowerCase();
+  if (email !== selfEmail && !callerIsAdmin(context)) {
+    throw new functions.https.HttpsError(
+      'permission-denied',
+      'Solo un administrador puede cambiar la clave de otro usuario.'
+    );
+  }
+  const user = await admin.auth().getUserByEmail(email);
+  await admin.auth().updateUser(user.uid, { password });
+  return { ok: true };
+});

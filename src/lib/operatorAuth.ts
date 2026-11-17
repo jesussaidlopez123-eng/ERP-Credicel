@@ -1,48 +1,37 @@
+import { getApp, getApps, initializeApp } from 'firebase/app';
 import {
-  createUserWithEmailAndPassword,
+  getAuth,
   inMemoryPersistence,
   setPersistence,
   signInWithEmailAndPassword,
   signOut,
-  updatePassword,
-  type AuthError
+  updatePassword
 } from 'firebase/auth';
-import { auth, firebaseAuthDomain, firebaseWebApiKey } from './firebase';
+import { httpsCallable } from 'firebase/functions';
+import { auth, cloudFunctions, firebaseAuthDomain } from './firebase';
 
 export const MIN_OPERATOR_PASSWORD_LENGTH = 6;
-export const BOOTSTRAP_OPERATOR_USERNAME = 'admin';
 
-export type IdentityToolkitResponse = { ok: boolean; data: Record<string, unknown> };
-export type IdentityToolkitClient = (
-  path: string,
-  body: Record<string, unknown>
-) => Promise<IdentityToolkitResponse>;
+export type VerifyPasswordClient = (username: string, password: string) => Promise<string | null>;
+export type ProvisionClient = (input: {
+  username: string;
+  password: string;
+  role?: string;
+  branchIds?: string[];
+  operatorId?: string;
+}) => Promise<string | null>;
 
-function defaultIdentityToolkit(
-  path: string,
-  body: Record<string, unknown>
-): Promise<IdentityToolkitResponse> {
-  const url = `https://identitytoolkit.googleapis.com/v1/${path}?key=${encodeURIComponent(firebaseWebApiKey)}`;
-  return fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body)
-  }).then(async (res) => {
-    let data: Record<string, unknown> = {};
-    try {
-      data = (await res.json()) as Record<string, unknown>;
-    } catch {
-      data = {};
-    }
-    return { ok: res.ok, data };
-  });
+let verifyPasswordClient: VerifyPasswordClient | null = null;
+let provisionClient: ProvisionClient | null = null;
+
+/** Solo para pruebas. */
+export function setVerifyOperatorPasswordForTests(client?: VerifyPasswordClient): void {
+  verifyPasswordClient = client || null;
 }
 
-let identityToolkitClient: IdentityToolkitClient = defaultIdentityToolkit;
-
-/** Solo para pruebas: inyecta el cliente de Identity Toolkit. */
-export function setIdentityToolkitClientForTests(client?: IdentityToolkitClient): void {
-  identityToolkitClient = client || defaultIdentityToolkit;
+/** Solo para pruebas. */
+export function setProvisionOperatorAccountForTests(client?: ProvisionClient): void {
+  provisionClient = client || null;
 }
 
 export function normalizeOperatorUsername(username: string): string {
@@ -70,7 +59,8 @@ export function mapAuthError(raw: unknown): string {
   const nested = String(
     (raw as { error?: { message?: string } })?.error?.message || ''
   );
-  const blob = `${message} ${nested}`;
+  const details = String((raw as { details?: string })?.details || '');
+  const blob = `${message} ${nested} ${details}`;
   if (/WEAK_PASSWORD|weak-password/i.test(blob)) {
     return `La contraseña debe tener al menos ${MIN_OPERATOR_PASSWORD_LENGTH} caracteres.`;
   }
@@ -89,8 +79,11 @@ export function mapAuthError(raw: unknown): string {
   if (/INVALID_EMAIL|invalid-email/i.test(blob)) {
     return 'El nombre de usuario no es válido.';
   }
-  if (/NETWORK_REQUEST_FAILED|network-request-failed/i.test(blob)) {
-    return 'Sin conexión con Firebase Auth. Revisa internet e inténtalo de nuevo.';
+  if (/NETWORK_REQUEST_FAILED|network-request-failed|not-found|functions\/not-found/i.test(blob)) {
+    return 'No se pudo contactar el servicio de cuentas. El administrador debe crear el usuario en Firebase Authentication.';
+  }
+  if (/unauthenticated|permission-denied|PERMISSION_DENIED/i.test(blob)) {
+    return 'Solo un administrador con sesión puede crear o cambiar cuentas.';
   }
   if (
     /EMAIL_NOT_FOUND|USER_NOT_FOUND|INVALID_PASSWORD|INVALID_LOGIN_CREDENTIALS|INVALID_CREDENTIAL|user-not-found|wrong-password|invalid-credential|invalid-login-credentials/i.test(
@@ -102,9 +95,27 @@ export function mapAuthError(raw: unknown): string {
   return 'No se pudo verificar el acceso. Inténtalo de nuevo.';
 }
 
-function toolkitErrorMessage(data: Record<string, unknown>): string {
-  const error = data.error as { message?: string } | undefined;
-  return mapAuthError(error?.message || data);
+const VERIFY_APP_NAME = 'credicel-verify';
+
+async function defaultVerifyPassword(username: string, password: string): Promise<string | null> {
+  const email = operatorAuthEmail(username);
+  const main = getApp();
+  const verifyApp =
+    getApps().find((item) => item.name === VERIFY_APP_NAME) || initializeApp(main.options, VERIFY_APP_NAME);
+  const verifyAuth = getAuth(verifyApp);
+  try {
+    await setPersistence(verifyAuth, inMemoryPersistence);
+    await signInWithEmailAndPassword(verifyAuth, email, password);
+    await signOut(verifyAuth);
+    return null;
+  } catch (err) {
+    try {
+      await signOut(verifyAuth);
+    } catch {
+      // ignore
+    }
+    return mapAuthError(err);
+  }
 }
 
 export async function verifyOperatorPassword(
@@ -116,13 +127,8 @@ export async function verifyOperatorPassword(
   const user = normalizeOperatorUsername(username);
   if (!user) return 'Tu usuario no tiene nombre de acceso configurado.';
   try {
-    const { ok, data } = await identityToolkitClient('accounts:signInWithPassword', {
-      email: operatorAuthEmail(user),
-      password: given,
-      returnSecureToken: true
-    });
-    if (ok && data.idToken) return null;
-    return toolkitErrorMessage(data);
+    const client = verifyPasswordClient || defaultVerifyPassword;
+    return await client(user, given);
   } catch (err) {
     return mapAuthError(err);
   }
@@ -134,6 +140,17 @@ async function ensureInMemoryAuth(): Promise<void> {
     await setPersistence(auth, inMemoryPersistence);
   } catch {
     // Si ya hay persistencia aplicada, seguimos con el inicio de sesión.
+  }
+}
+
+async function refreshProvisionedClaims(): Promise<void> {
+  if (!auth.currentUser) return;
+  try {
+    const call = httpsCallable(cloudFunctions, 'refreshMyAccess');
+    await call({});
+    await auth.currentUser.getIdToken(true);
+  } catch {
+    // Si la función no está desplegada, el inicio de sesión igual queda; las reglas nuevas sí la necesitan.
   }
 }
 
@@ -151,27 +168,8 @@ export async function signInOperator(username: string, password: string): Promis
 
   try {
     await signInWithEmailAndPassword(auth, email, given);
-    return;
+    await refreshProvisionedClaims();
   } catch (err) {
-    const code = String((err as AuthError)?.code || '');
-    const canBootstrap =
-      user === BOOTSTRAP_OPERATOR_USERNAME &&
-      (/user-not-found|invalid-credential|invalid-login-credentials|invalid-email/i.test(code) ||
-        /EMAIL_NOT_FOUND|USER_NOT_FOUND|INVALID_LOGIN_CREDENTIALS|INVALID_CREDENTIAL/i.test(
-          String((err as AuthError)?.message || '')
-        ));
-    if (canBootstrap) {
-      try {
-        await createUserWithEmailAndPassword(auth, email, given);
-        return;
-      } catch (createErr) {
-        const createCode = String((createErr as AuthError)?.code || '');
-        if (/email-already-in-use/i.test(createCode)) {
-          throw new Error('Usuario o contraseña incorrectos.');
-        }
-        throw new Error(mapAuthError(createErr));
-      }
-    }
     throw new Error(mapAuthError(err));
   }
 }
@@ -184,9 +182,32 @@ export async function signOutOperator(): Promise<void> {
   }
 }
 
+async function defaultProvisionAccount(input: {
+  username: string;
+  password: string;
+  role?: string;
+  branchIds?: string[];
+  operatorId?: string;
+}): Promise<string | null> {
+  try {
+    const call = httpsCallable(cloudFunctions, 'createOperatorAccount');
+    await call({
+      username: input.username,
+      password: input.password,
+      role: input.role || 'cashier',
+      branchIds: input.branchIds || [],
+      operatorId: input.operatorId || ''
+    });
+    return null;
+  } catch (err) {
+    return mapAuthError(err);
+  }
+}
+
 export async function provisionOperatorAccount(
   username: string,
-  password: string
+  password: string,
+  extras?: { role?: string; branchIds?: string[]; operatorId?: string }
 ): Promise<string | null> {
   const given = String(password ?? '').trim();
   const user = normalizeOperatorUsername(username);
@@ -195,14 +216,31 @@ export async function provisionOperatorAccount(
   if (given.length < MIN_OPERATOR_PASSWORD_LENGTH) {
     return `La contraseña debe tener al menos ${MIN_OPERATOR_PASSWORD_LENGTH} caracteres.`;
   }
+  const client = provisionClient || defaultProvisionAccount;
+  return client({
+    username: user,
+    password: given,
+    role: extras?.role,
+    branchIds: extras?.branchIds,
+    operatorId: extras?.operatorId
+  });
+}
+
+export async function setRemoteOperatorPassword(
+  username: string,
+  password: string
+): Promise<string | null> {
+  const given = String(password ?? '').trim();
+  const user = normalizeOperatorUsername(username);
+  if (!user) return 'Ingrese un nombre de usuario para el inicio de sesión.';
+  if (!given) return 'Escriba la nueva contraseña.';
+  if (given.length < MIN_OPERATOR_PASSWORD_LENGTH) {
+    return `La contraseña debe tener al menos ${MIN_OPERATOR_PASSWORD_LENGTH} caracteres.`;
+  }
   try {
-    const { ok, data } = await identityToolkitClient('accounts:signUp', {
-      email: operatorAuthEmail(user),
-      password: given,
-      returnSecureToken: true
-    });
-    if (ok) return null;
-    return toolkitErrorMessage(data);
+    const call = httpsCallable(cloudFunctions, 'setOperatorPassword');
+    await call({ username: user, password: given });
+    return null;
   } catch (err) {
     return mapAuthError(err);
   }
