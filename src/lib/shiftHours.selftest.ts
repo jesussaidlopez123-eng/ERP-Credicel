@@ -35,12 +35,17 @@ const morning = new Date(`${todayKey}T10:00:00-07:00`);
 const evening = new Date(`${todayKey}T23:00:00-07:00`);
 const openSession = {
   estado: 'ABIERTA' as const,
-  sucursal_id: 'b-navojoa',
+  sucursal_id: 'b-matriz',
   fecha_apertura: `${todayKey}T09:15:00-07:00`
 };
 
 assert.equal(sessionNeedsAutomaticCorte(openSession, morning), false);
 assert.equal(sessionNeedsAutomaticCorte(openSession, evening), true);
+assert.equal(
+  sessionNeedsAutomaticCorte({ ...openSession, sucursal_id: 'b-navojoa' }, evening),
+  false,
+  'Navojoa ya no abre caja ni genera corte automático'
+);
 assert.equal(automaticCloseIso(openSession.fecha_apertura), `${todayKey}T23:00:00-07:00`);
 assert.equal(sessionCloseDeadline(todayKey, morning).toISOString(), evening.toISOString());
 
@@ -126,9 +131,11 @@ assert.equal(
 assert.deepEqual(
   withoutHollowAutoCloseCortes([
     { id: 'SES-HUA-REAL', totalSales: 7704, ticketIds: ['TCK-H'] },
-    { id: 'SES-HUA-EMPTY', closingNotes: AUTO_CORTE_NOTE, totalSales: 0, ticketIds: [] }
+    { id: 'SES-HUA-EMPTY', closingNotes: AUTO_CORTE_NOTE, totalSales: 0, ticketIds: [] },
+    { id: 'SES-NAV-ZERO', branchId: 'b-navojoa', totalSales: 0, ticketIds: [] },
+    { id: 'SES-NAV-REAL', branchId: 'b-navojoa', totalSales: 800, ticketIds: ['TCK-N'] }
   ]).map((row) => row.id),
-  ['SES-HUA-REAL']
+  ['SES-HUA-REAL', 'SES-NAV-REAL']
 );
 assert.equal(
   shouldPersistCorteRecord({

@@ -24,10 +24,14 @@ assert.equal(hermosilloDateKey(pastStamp), '2026-09-09');
 
 assert.equal(
   validateHistoricSaleTarget({ branchId: 'all', dateKey: '2026-09-09' }),
-  'Elige Matriz, Navojoa o Huatabampo. Administración no tiene corte de caja.'
+  'Elige Matriz o Huatabampo. Administración no tiene corte de caja.'
 );
 assert.equal(
-  validateHistoricSaleTarget({ branchId: 'b-navojoa', dateKey: '2099-01-01' }, new Date('2026-09-10T12:00:00-07:00')),
+  validateHistoricSaleTarget({ branchId: 'b-navojoa', dateKey: '2026-09-09' }, new Date('2026-09-10T12:00:00-07:00')),
+  'Elige Matriz o Huatabampo. Administración no tiene corte de caja.'
+);
+assert.equal(
+  validateHistoricSaleTarget({ branchId: 'b-matriz', dateKey: '2099-01-01' }, new Date('2026-09-10T12:00:00-07:00')),
   'No se puede registrar una venta en una fecha futura.'
 );
 assert.equal(validateHistoricSaleTarget({ branchId: 'b-huatabampo', dateKey: '2026-09-09' }, new Date('2026-09-10T12:00:00-07:00')), null);

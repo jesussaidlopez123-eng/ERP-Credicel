@@ -4,7 +4,7 @@ import Login from './components/Login';
 import { ModuleLoading } from './components/LazyWhen';
 import { Branch, Operator } from './types';
 import { getStoredOperators, saveStoredOperators, INITIAL_OPERATORS } from './data/initialOperators';
-import { ALL_BRANCHES, hasCashTill } from './data/initialBranches';
+import { ALL_BRANCHES, COMMERCIAL_BRANCHES, hasCashTill } from './data/initialBranches';
 import { resolveOperatorWorkspace } from './lib/roles';
 import { subscribeToOperators, saveOperatorToFirestore, deleteOperatorFromFirestore } from './lib/firebase';
 import { getHermosilloClock } from './lib/shiftHours';
@@ -246,7 +246,7 @@ export default function App() {
       <Login 
         onLogin={handleLogin}
         operators={loginOperators.length > 0 ? loginOperators : INITIAL_OPERATORS}
-        branches={ALL_BRANCHES}
+        branches={COMMERCIAL_BRANCHES}
       />
     );
   }

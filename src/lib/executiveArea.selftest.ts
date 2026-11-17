@@ -34,7 +34,7 @@ const repair: RepairRecord = {
   advancePayment: 500,
   pendingBalance: 700,
   operatorName: 'Op',
-  branchId: 'b-navojoa',
+  branchId: 'b-huatabampo',
   costLines: [
     {
       id: 'c1',
@@ -56,25 +56,25 @@ const repair: RepairRecord = {
 };
 
 assert.equal(matchesExecutiveBranch('b-navojoa', 'all'), true);
-assert.equal(matchesExecutiveBranch('Navojoa', 'b-navojoa'), true);
-assert.equal(matchesExecutiveBranch('b-huatabampo', 'b-navojoa'), false);
+assert.equal(matchesExecutiveBranch('Navojoa', 'b-navojoa'), true, 'Navojoa ya no es caja: el filtro se ignora');
+assert.equal(matchesExecutiveBranch('b-huatabampo', 'b-navojoa'), true);
 assert.equal(matchesExecutiveBranch('b-matriz', 'b-matriz,b-navojoa'), true);
-assert.equal(matchesExecutiveBranch('b-navojoa', 'b-matriz,b-navojoa'), true);
-assert.equal(matchesExecutiveBranch('b-huatabampo', 'b-matriz,b-navojoa'), false);
-assert.deepEqual(parseExecutiveBranchFilter('b-navojoa,b-matriz'), ['b-matriz', 'b-navojoa']);
-assert.equal(toggleExecutiveBranchFilter('all', 'b-navojoa'), 'b-navojoa');
-assert.equal(toggleExecutiveBranchFilter('b-navojoa', 'b-matriz'), 'b-matriz,b-navojoa');
-assert.equal(toggleExecutiveBranchFilter('b-matriz,b-navojoa', 'b-huatabampo'), 'all');
-assert.equal(toggleExecutiveBranchFilter('b-matriz,b-navojoa', 'b-navojoa'), 'b-matriz');
-assert.equal(toggleExecutiveBranchFilter('b-navojoa', 'b-navojoa'), 'all');
+assert.equal(matchesExecutiveBranch('b-huatabampo', 'b-matriz'), false);
+assert.deepEqual(parseExecutiveBranchFilter('b-navojoa,b-matriz'), ['b-matriz']);
+assert.equal(toggleExecutiveBranchFilter('all', 'b-navojoa'), 'all');
+assert.equal(toggleExecutiveBranchFilter('all', 'b-matriz'), 'b-matriz');
+assert.equal(toggleExecutiveBranchFilter('b-matriz', 'b-huatabampo'), 'all');
+assert.equal(toggleExecutiveBranchFilter('all', 'b-huatabampo'), 'b-huatabampo');
+assert.equal(toggleExecutiveBranchFilter('b-huatabampo', 'b-huatabampo'), 'all');
+assert.equal(toggleExecutiveBranchFilter('b-matriz', 'b-matriz'), 'all');
 assert.equal(toggleExecutiveBranchFilter('b-matriz,b-navojoa', 'all'), 'all');
-assert.equal(executiveBranchFilterLabel('b-matriz,b-navojoa'), 'Matriz + Navojoa');
-assert.equal(executiveBranchFilterSlug('b-matriz,b-navojoa'), 'matriz-navojoa');
+assert.equal(executiveBranchFilterLabel('b-matriz,b-navojoa'), 'Matriz');
+assert.equal(executiveBranchFilterSlug('b-matriz,b-navojoa'), 'matriz');
 
 const week = '2026-09-07';
 assert.equal(sumRepairCostLinesInWeek([repair], week, { kinds: ['refaccion'] }), 400);
 assert.equal(sumRepairCostLinesInWeek([repair], week), 550);
-assert.equal(sumRepairCostLinesInWeek([repair], week, { branchId: 'b-huatabampo' }), 0);
+assert.equal(sumRepairCostLinesInWeek([repair], week, { branchId: 'b-matriz' }), 0);
 assert.equal(sumRepairCostLines([repair], '2026-09-08', '2026-09-08', { kinds: ['refaccion'] }), 400);
 assert.equal(sumRepairCostLines([repair], '2026-09-01', '2026-09-07', { kinds: ['refaccion'] }), 0);
 assert.ok(repairFinanceWeekStarts([repair]).includes(week));
@@ -87,7 +87,7 @@ cats.accesorios = 800;
 cats.reparaciones = 500;
 cats.abonos = 2000;
 const fin = buildExecutiveFinance({
-  branchId: 'b-navojoa',
+  branchId: 'b-matriz',
   cats,
   gastos: 100,
   phonesSold: 2,
@@ -157,7 +157,7 @@ assert.equal(linePointTitle('2026-09-08', 'mes'), '8');
 const ticket: SaleTicket = {
   id: 't1',
   timestamp: '2026-09-08T18:00:00.000Z',
-  branchId: 'b-navojoa',
+  branchId: 'b-huatabampo',
   operatorName: 'Op',
   total: 200,
   paymentMethod: 'Efectivo',
@@ -177,7 +177,7 @@ const points = buildExecutiveLinePoints({
   tickets: [ticket],
   expenses: [],
   repairs: [repair],
-  branchId: 'b-navojoa',
+  branchId: 'b-huatabampo',
   period: 'semana'
 });
 assert.equal(points.length, 3);
@@ -233,7 +233,7 @@ const navojoaLate = buildExecutiveLinePoints({
   tickets: [],
   expenses: [matrizPiece],
   repairs: [lateRepair],
-  branchId: 'b-navojoa',
+  branchId: 'b-huatabampo',
   period: 'semana'
 });
 assert.equal(navojoaLate[0].inversion, 220);
@@ -242,7 +242,7 @@ assert.equal(navojoaLate[0].utilidad, -220);
 const phoneTicket: SaleTicket = {
   id: 't-phone',
   timestamp: '2026-09-08T19:00:00-07:00',
-  branchId: 'b-navojoa',
+  branchId: 'b-matriz',
   operatorName: 'Op',
   total: 1500,
   paymentMethod: 'Efectivo',
@@ -262,7 +262,7 @@ const phonePoints = buildExecutiveLinePoints({
   tickets: [phoneTicket],
   expenses: [],
   repairs: [],
-  branchId: 'b-navojoa',
+  branchId: 'b-matriz',
   period: 'semana'
 });
 assert.equal(phonePoints[0].comisiones, 1000);
@@ -308,14 +308,14 @@ const counted = countPhonesSold({
 assert.equal(counted.total, 2, 'un accesorio y un cancelado no cuentan');
 assert.equal(counted.contado, 1);
 assert.equal(counted.credito, 1);
-assert.equal(counted.byBranch.find((row) => row.id === 'b-navojoa')?.total, 1);
+assert.equal(counted.byBranch.find((row) => row.id === 'b-matriz')?.total, 1);
 assert.equal(counted.byBranch.find((row) => row.id === 'b-huatabampo')?.credito, 1);
 assert.equal(
   countPhonesSold({
     tickets: [phoneTicket, creditTicket],
     from: '2026-09-07',
     to: '2026-09-10',
-    branchId: 'b-navojoa'
+    branchId: 'b-matriz'
   }).total,
   1
 );
@@ -324,7 +324,7 @@ assert.equal(
     tickets: [phoneTicket, creditTicket],
     from: '2026-09-07',
     to: '2026-09-10',
-    branchId: 'b-navojoa,b-huatabampo'
+    branchId: 'b-matriz,b-huatabampo'
   }).total,
   2
 );
@@ -333,7 +333,7 @@ assert.equal(
     tickets: [phoneTicket, creditTicket],
     from: '2026-09-07',
     to: '2026-09-10',
-    branchId: 'b-navojoa,b-huatabampo'
+    branchId: 'b-matriz,b-huatabampo'
   }).byBranch.length,
   2
 );
@@ -359,7 +359,7 @@ assert.equal(
     tickets: [phoneTicket, creditTicket],
     from: '2026-09-07',
     to: '2026-09-10',
-    branchId: 'b-navojoa'
+    branchId: 'b-matriz'
   }).length,
   1
 );

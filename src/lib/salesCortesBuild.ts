@@ -1,7 +1,15 @@
 import type { Branch, CorteXRecord, Expense, Operator, SaleTicket } from '../types';
-import { COMMERCIAL_BRANCHES, getBranchDisplayName, hasCashTill, normalizeBranchId } from '../data/initialBranches';
+import {
+  COMMERCIAL_BRANCHES,
+  getBranchDisplayName,
+  hasCashTill,
+  isRetiredBranch,
+  isStoreBranch,
+  normalizeBranchId
+} from '../data/initialBranches';
 import { fillCashDateSpan, parseSafeDate, safeDateIsoKey, safeFormatDate } from './dateUtils';
 import {
+  corteHasMovements,
   isAfterCashClose,
   isHollowAutoCloseCorte,
   isHumanCorteForDay,
@@ -173,7 +181,7 @@ function reconciledRow(branch: Branch, dateKey: string, tickets: SaleTicket[], e
   };
 }
 
-/** Arma el roster: 1 pasada por tickets/gastos, 3 sucursales por día. */
+/** Arma el roster: 1 pasada por tickets/gastos, cajas vivas por día. */
 export function buildCortesRoster(args: BuildArgs): CorteXRecord[] {
   const {
     cortes,
@@ -196,7 +204,8 @@ export function buildCortesRoster(args: BuildArgs): CorteXRecord[] {
     if (!corte) continue;
     corteIds.add(corte.id);
     const normBId = normalizeBranchId(corte.branchId);
-    if (!hasCashTill(normBId)) continue;
+    if (!isStoreBranch(normBId)) continue;
+    if (isRetiredBranch(normBId) && !corteHasMovements(corte)) continue;
     const dateKey = safeDateIsoKey(corte.timestamp) || safeDateIsoKey(corte.dateStr);
     if (!dateKey) continue;
     if (isPrematureAutoCorteRecord(corte, clockNow)) {

@@ -1,10 +1,11 @@
-import { getBranchDisplayName } from '../data/initialBranches';
+import { getBranchDisplayName, hasCashTill, isRetiredBranch } from '../data/initialBranches';
 import { safeDateIsoKey, safeFormatDate, parseSafeDate } from './dateUtils';
 import { toInventoryBranchId, type InventoryBranchId } from './imeiInventory';
-import { corteMovementScore, isHollowAutoCloseCorte } from './shiftHours';
+import { corteHasMovements, corteMovementScore, isHollowAutoCloseCorte } from './shiftHours';
 import type { CorteXRecord } from '../types';
 
-export const DAY_BRANCH_IDS = ['b-matriz', 'b-navojoa', 'b-huatabampo'] as const;
+export const LIVE_DAY_BRANCH_IDS = ['b-matriz', 'b-huatabampo'] as const;
+export const DAY_BRANCH_IDS = ['b-matriz', 'b-huatabampo', 'b-navojoa'] as const;
 
 export function corteDayKey(corte: Pick<CorteXRecord, 'timestamp' | 'dateStr'>): string {
   return safeDateIsoKey(corte.timestamp) || safeDateIsoKey(corte.dateStr);
@@ -69,8 +70,8 @@ export function pickBetterDayCorte(current: CorteXRecord | undefined, incoming: 
 }
 
 /**
- * Una fila por sucursal (Matriz, Navojoa, Huatabampo) en cada día.
- * Si faltaba una tienda, se rellena en cero. Nunca dos Navojoa el mismo día.
+ * Una fila por caja viva (Matriz, Huatabampo). Navojoa solo si ese día
+ * ya tiene un corte con tickets o gastos; no se inventan filas en $0.
  */
 export function foldOnePerBranchPerDay(rows: CorteXRecord[]): CorteXRecord[] {
   const byDay = new Map<string, Map<InventoryBranchId, CorteXRecord>>();
@@ -80,6 +81,7 @@ export function foldOnePerBranchPerDay(rows: CorteXRecord[]): CorteXRecord[] {
     if (!dateKey) continue;
     const branchId = toInventoryBranchId(row.branchId);
     if (!(DAY_BRANCH_IDS as readonly string[]).includes(branchId)) continue;
+    if (isRetiredBranch(branchId) && !corteHasMovements(row)) continue;
     let day = byDay.get(dateKey);
     if (!day) {
       day = new Map();
@@ -92,14 +94,22 @@ export function foldOnePerBranchPerDay(rows: CorteXRecord[]): CorteXRecord[] {
   const dates = [...byDay.keys()].sort((a, b) => b.localeCompare(a));
   for (const dateKey of dates) {
     const day = byDay.get(dateKey)!;
-    for (const branchId of DAY_BRANCH_IDS) {
+    for (const branchId of LIVE_DAY_BRANCH_IDS) {
       out.push(day.get(branchId) || emptyDayCorte(dateKey, branchId));
+    }
+    const retired = day.get('b-navojoa');
+    if (retired && corteHasMovements(retired) && !retired.id.startsWith('CAL-ZERO')) {
+      out.push(retired);
     }
   }
   return out;
 }
 
 export function assertThreeBranchesPerDay(rows: CorteXRecord[]): boolean {
+  return assertLiveBranchesPerDay(rows);
+}
+
+export function assertLiveBranchesPerDay(rows: CorteXRecord[]): boolean {
   const byDay = new Map<string, string[]>();
   for (const row of rows) {
     const dateKey = corteDayKey(row);
@@ -109,9 +119,10 @@ export function assertThreeBranchesPerDay(rows: CorteXRecord[]): boolean {
     byDay.set(dateKey, list);
   }
   for (const list of byDay.values()) {
-    if (list.length !== 3) return false;
-    if (new Set(list).size !== 3) return false;
-    if (DAY_BRANCH_IDS.some((id, i) => list[i] !== id)) return false;
+    if (list[0] !== 'b-matriz' || list[1] !== 'b-huatabampo') return false;
+    const rest = list.slice(2);
+    if (rest.some((id) => hasCashTill(id) || id !== 'b-navojoa')) return false;
+    if (new Set(rest).size !== rest.length) return false;
   }
   return true;
 }

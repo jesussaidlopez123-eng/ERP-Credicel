@@ -29,8 +29,8 @@ assert.equal(onlyTwo.length, 3);
 assert.equal(assertThreeBranchesPerDay(onlyTwo), true);
 assert.equal(onlyTwo[0].branchId, 'b-matriz');
 assert.equal(onlyTwo[0].id.startsWith('CAL-ZERO'), true);
-assert.equal(onlyTwo[1].id, 'SES-NAV-1');
-assert.equal(onlyTwo[2].id, 'SES-HUA-1');
+assert.equal(onlyTwo[1].id, 'SES-HUA-1');
+assert.equal(onlyTwo[2].id, 'SES-NAV-1');
 
 const dupNav = foldOnePerBranchPerDay([
   stub({
@@ -65,7 +65,7 @@ const dupNav = foldOnePerBranchPerDay([
 assert.equal(dupNav.length, 3);
 assert.equal(assertThreeBranchesPerDay(dupNav), true);
 assert.equal(dupNav.filter((r) => r.branchId === 'b-navojoa').length, 1);
-assert.equal(dupNav[1].id, 'SES-NAV-NEW');
+assert.equal(dupNav.find((r) => r.branchId === 'b-navojoa')?.id, 'SES-NAV-NEW');
 
 const recoveredMatriz = foldOnePerBranchPerDay([
   stub({
@@ -116,11 +116,17 @@ assert.equal(
 );
 
 const twoDays = foldOnePerBranchPerDay([
-  stub({ id: 'A', branchId: 'b-navojoa', timestamp: '2026-10-03T23:00:00-07:00' }),
+  stub({ id: 'A', branchId: 'b-navojoa', timestamp: '2026-10-03T23:00:00-07:00', totalSales: 500, ticketIds: ['TCK-A'] }),
   stub({ id: 'B', branchId: 'b-matriz', timestamp: '2026-10-02T23:00:00-07:00' })
 ]);
-assert.equal(twoDays.length, 6);
+assert.equal(twoDays.length, 5);
 assert.equal(assertThreeBranchesPerDay(twoDays), true);
-assert.equal(twoDays.slice(0, 3).every((r) => r.timestamp.startsWith('2026-10-03') || r.id.includes('2026-10-03')), true);
+assert.equal(twoDays.filter((r) => r.branchId === 'b-navojoa').length, 1);
+
+const noZeroNav = foldOnePerBranchPerDay([
+  stub({ id: 'ZERO-NAV', branchId: 'b-navojoa', timestamp: '2026-10-04T23:00:00-07:00', totalSales: 0, ticketIds: [] })
+]);
+assert.equal(noZeroNav.filter((r) => r.branchId === 'b-navojoa').length, 0, 'Navojoa en $0 no debe aparecer');
+assert.equal(noZeroNav.length, 0, 'un corte vacío de Navojoa no inventa el día');
 
 console.log('corteDayRoster self-test ok');

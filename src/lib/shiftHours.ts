@@ -1,6 +1,6 @@
 /** Cash day for CREDI CEL: America/Hermosillo (Sonora, no DST). Till closes at 23:00. */
 
-import { hasCashTill } from '../data/initialBranches';
+import { hasCashTill, isRetiredBranch } from '../data/initialBranches';
 
 export const CASH_TIME_ZONE = 'America/Hermosillo';
 export const CASH_CLOSE_HOUR = 23;
@@ -176,12 +176,17 @@ export function isHollowAutoCloseCorte(corte: {
   return !corteHasMovements(corte);
 }
 
-/** Quita del listado los cierres 23:00 vacíos para que no tapen Matriz, Navojoa ni Huatabampo. */
+/** Quita del listado los cierres 23:00 vacíos y los de Navojoa en $0. */
 export function withoutHollowAutoCloseCortes<T extends Parameters<typeof isHollowAutoCloseCorte>[0]>(
   cortes: T[] = []
 ): T[] {
   if (!cortes.length) return cortes;
-  const kept = cortes.filter((row) => !isHollowAutoCloseCorte(row));
+  const kept = cortes.filter((row) => {
+    if (isHollowAutoCloseCorte(row)) return false;
+    const branchId = String((row as { branchId?: string }).branchId || '');
+    if (isRetiredBranch(branchId) && !corteHasMovements(row)) return false;
+    return true;
+  });
   return kept.length === cortes.length ? cortes : kept;
 }
 

@@ -1,5 +1,5 @@
 import type { InventoryMovement, Product, SaleTicket } from '../types';
-import { getBranchDisplayName, hasCashTill, normalizeBranchId } from '../data/initialBranches';
+import { getBranchDisplayName, isStoreBranch, normalizeBranchId } from '../data/initialBranches';
 import { safeFormatDate } from './dateUtils';
 import {
   canonicalImei,
@@ -141,7 +141,7 @@ export function listExistingEquipmentRows(
   for (const product of products) {
     if (!isEquipmentProduct(product)) continue;
     for (const bid of branches) {
-      if (!hasCashTill(bid)) continue;
+      if (!isStoreBranch(bid)) continue;
       for (const imei of imeisAtBranch(product, bid)) {
         if (soldSetHas(sold, imei)) continue;
         rows.push(toCountRow(product, imei, dates));

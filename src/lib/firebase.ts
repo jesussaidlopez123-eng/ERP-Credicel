@@ -24,7 +24,7 @@ import {
 import firebaseConfigData from '../../firebase-applet-config.json';
 import { Product, SaleTicket, Expense, Operator, RepairPriceItem, AppNotification, InventoryMovement, SesionCaja, CorteXRecord, CreditAccount, RepairRecord, PurchaseDraft } from '../types';
 import { formatTicketFolio, money, newSessionId, newUniqueId } from './ids';
-import { branchFolioCode, COMMERCIAL_BRANCHES, getBranchDisplayName, hasCashTill, normalizeBranchId } from '../data/initialBranches';
+import { branchFolioCode, COMMERCIAL_BRANCHES, getBranchDisplayName, hasCashTill, isRetiredBranch, liveOperatorBranchIds, normalizeBranchId } from '../data/initialBranches';
 import { summarizeTickets } from './saleClassification';
 import { corteExpenseTotals, corteXExpenses } from './historicSale';
 import { isNonInventorySaleItem, restoreBranchForSaleItem } from './inventoryRules';
@@ -59,6 +59,7 @@ import {
   formatHermosilloTime,
   getHermosilloClock,
   hermosilloDateKey,
+  corteHasMovements,
   isAfterCashClose,
   isAutomaticCloseNote,
   isHollowAutoCloseCorte,
@@ -2124,6 +2125,75 @@ export async function purgeHollowAutoCloseCortesFromFirestore(): Promise<number>
     console.log(`[Firestore] Se quitaron ${purged} cortes automáticos vacíos que tapaban el arqueo real.`);
   }
   return purged;
+}
+
+/** Navojoa ya no abre caja: borra cortes en $0 y cierra el turno si seguía abierto. */
+export async function retireNavojoaZeroCortesFromFirestore(): Promise<{
+  purgedCortes: number;
+  closedOpenSession: boolean;
+  remappedOperators: number;
+}> {
+  let purgedCortes = 0;
+  let closedOpenSession = false;
+  let remappedOperators = 0;
+  try {
+    const snap = await getDocs(collection(db, CORTE_X_COLLECTION));
+    for (const row of snap.docs) {
+      const corte = { ...(row.data() as CorteXRecord), id: row.id };
+      if (!isRetiredBranch(corte.branchId)) continue;
+      if (corteHasMovements(corte)) continue;
+      await deleteDoc(row.ref);
+      purgedCortes += 1;
+    }
+  } catch (err) {
+    console.warn('[Firestore] No se pudieron quitar cortes en $0 de Navojoa:', err);
+  }
+
+  try {
+    const openRef = doc(db, BRANCH_OPEN_SESSIONS_COLLECTION, 'b-navojoa');
+    const openSnap = await getDoc(openRef);
+    if (openSnap.exists()) {
+      const pointedId = String(openSnap.data()?.openSessionId || '');
+      if (pointedId) {
+        const sesRef = doc(db, SESIONES_CAJA_COLLECTION, pointedId);
+        const sesSnap = await getDoc(sesRef);
+        if (sesSnap.exists()) {
+          const session = sesSnap.data() as SesionCaja;
+          if (session.estado === 'ABIERTA') {
+            await updateDoc(sesRef, {
+              estado: 'CERRADA',
+              fecha_cierre: new Date().toISOString(),
+              operador_cierre: { uid: 'sistema', nombre: 'Sistema' }
+            });
+          }
+        }
+      }
+      await deleteDoc(openRef);
+      closedOpenSession = true;
+    }
+  } catch (err) {
+    console.warn('[Firestore] No se pudo cerrar la caja abierta de Navojoa:', err);
+  }
+
+  try {
+    const ops = await getDocs(collection(db, OPERATORS_COLLECTION));
+    for (const row of ops.docs) {
+      const operator = { ...(row.data() as Operator), id: row.id };
+      const previous = (operator.branchIds || []).map((id) => normalizeBranchId(id));
+      if (!previous.some((id) => isRetiredBranch(id))) continue;
+      await updateDoc(row.ref, { branchIds: liveOperatorBranchIds(previous) });
+      remappedOperators += 1;
+    }
+  } catch (err) {
+    console.warn('[Firestore] No se pudieron reasignar operadores de Navojoa:', err);
+  }
+
+  if (purgedCortes || closedOpenSession || remappedOperators) {
+    console.log(
+      `[Firestore] Navojoa retirada: ${purgedCortes} cortes en $0, caja ${closedOpenSession ? 'cerrada' : 'sin turno'}, ${remappedOperators} operador(es) a Matriz.`
+    );
+  }
+  return { purgedCortes, closedOpenSession, remappedOperators };
 }
 
 export async function executeAndSaveCorteX(

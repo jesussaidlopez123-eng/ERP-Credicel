@@ -1,5 +1,5 @@
 import type { InventoryMovement, Product, SaleTicket } from '../types';
-import { getBranchDisplayName, hasCashTill, normalizeBranchId } from '../data/initialBranches';
+import { getBranchDisplayName, isStoreBranch, normalizeBranchId } from '../data/initialBranches';
 import { safeFormatDate } from './dateUtils';
 import {
   canonicalImei,
@@ -39,7 +39,7 @@ export function expectedImeisForCount(
   movements: InventoryMovement[] = [],
   tickets: SaleTicket[] = []
 ): EquipmentCountRow[] {
-  const bid = hasCashTill(branchId) ? normalizeBranchId(branchId) : 'b-matriz';
+  const bid = isStoreBranch(branchId) ? normalizeBranchId(branchId) : 'b-matriz';
   return listExistingEquipmentRows(products, bid, movements, tickets);
 }
 

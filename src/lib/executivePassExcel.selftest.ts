@@ -14,7 +14,7 @@ function ticket(over: Partial<SaleTicket> & { items: SaleTicket['items'] }): Sal
     id: 'TCK-1',
     folio: 'NAV-1310-001',
     timestamp: '2026-10-13T18:00:00.000Z',
-    branchId: 'b-navojoa',
+    branchId: 'b-matriz',
     operatorName: 'Teresa',
     total: 0,
     paymentMethod: 'Efectivo',
@@ -158,32 +158,32 @@ assert.equal(
 assert.equal(weekAll.find((r) => r.category === 'abonos')?.platform, 'PayJoy');
 assert.equal(weekAll.find((r) => r.category === 'recargas')?.name, '6440001111');
 
-const onlyNav = listExecutivePassRows({
+const onlyMtz = listExecutivePassRows({
   tickets,
   from: '2026-10-13',
   to: '2026-10-19',
-  branchId: 'b-navojoa'
+  branchId: 'b-matriz'
 });
-assert.equal(onlyNav.length, 2, 'Navojoa no incluye Huatabampo');
-assert.ok(onlyNav.every((row) => row.branchId === 'b-navojoa'));
+assert.equal(onlyMtz.length, 2, 'Matriz no incluye Huatabampo');
+assert.ok(onlyMtz.every((row) => row.branchId === 'b-matriz'));
 
 const combo = listExecutivePassRows({
   tickets,
   from: '2026-10-13',
   to: '2026-10-19',
-  branchId: 'b-navojoa,b-huatabampo'
+  branchId: 'b-matriz,b-huatabampo'
 });
-assert.equal(combo.length, 3, 'Navojoa + Huatabampo juntas, sin Matriz');
-assert.ok(combo.every((row) => row.branchId === 'b-navojoa' || row.branchId === 'b-huatabampo'));
+assert.equal(combo.length, 3, 'Matriz + Huatabampo juntas');
+assert.ok(combo.every((row) => row.branchId === 'b-matriz' || row.branchId === 'b-huatabampo'));
 assert.ok(combo.some((row) => row.branchId === 'b-huatabampo' && row.category === 'recargas'));
 
 const sheets = buildExecutivePassExcelSheets({
   tickets,
   from: '2026-10-13',
   to: '2026-10-19',
-  branchId: 'b-navojoa',
+  branchId: 'b-matriz',
   periodLabel: '13 – 19 oct 2026',
-  branchLabel: 'Navojoa'
+  branchLabel: 'Matriz'
 });
 assert.equal(sheets.length, 3);
 assert.deepEqual(
@@ -197,32 +197,32 @@ assert.ok(sheets[1].rows.some((row) => row.includes('IMEI')));
 assert.ok(sheets[1].rows.some((row) => row.includes('351111111111111')));
 assert.ok(
   sheets[2].rows.some((row) => row[0] === 'Sin registros en este periodo'),
-  'Recargas de Navojoa vacía en esa semana'
+  'Recargas de Matriz vacía en esa semana'
 );
 assert.ok(sheets[0].rows.some((row) => row[0] === 'Periodo' && row[1] === '13 – 19 oct 2026'));
-assert.ok(sheets[0].rows.some((row) => row[0] === 'Sucursal' && row[1] === 'Navojoa'));
+assert.ok(sheets[0].rows.some((row) => row[0] === 'Sucursal' && row[1] === 'Matriz'));
 
 const bytes = buildXlsxBytes(sheets);
 assert.equal(bytes[0], 0x50);
 assert.ok(bytes.length > 400);
 assert.equal(
-  executivePassExcelFilename({ from: '2026-10-13', to: '2026-10-19', branchId: 'b-navojoa' }),
-  'direccion-abonos-equipos-recargas-navojoa-2026-10-13-a-2026-10-19'
+  executivePassExcelFilename({ from: '2026-10-13', to: '2026-10-19', branchId: 'b-matriz' }),
+  'direccion-abonos-equipos-recargas-matriz-2026-10-13-a-2026-10-19'
 );
 assert.equal(
-  executivePassExcelFilename({ from: '2026-10-13', to: '2026-10-19', branchId: 'b-matriz,b-navojoa' }),
-  'direccion-abonos-equipos-recargas-matriz-navojoa-2026-10-13-a-2026-10-19'
+  executivePassExcelFilename({ from: '2026-10-13', to: '2026-10-19', branchId: 'b-matriz,b-huatabampo' }),
+  'direccion-abonos-equipos-recargas-todas-2026-10-13-a-2026-10-19'
 );
 
 const comboSheets = buildExecutivePassExcelSheets({
   tickets,
   from: '2026-10-13',
   to: '2026-10-19',
-  branchId: 'b-navojoa,b-huatabampo',
+  branchId: 'b-matriz,b-huatabampo',
   periodLabel: '13 – 19 oct 2026',
-  branchLabel: 'Navojoa + Huatabampo'
+  branchLabel: 'Matriz + Huatabampo'
 });
-assert.ok(comboSheets[0].rows.some((row) => row[0] === 'Sucursal' && row[1] === 'Navojoa + Huatabampo'));
+assert.ok(comboSheets[0].rows.some((row) => row[0] === 'Sucursal' && row[1] === 'Matriz + Huatabampo'));
 assert.ok(comboSheets[2].rows.some((row) => row.includes('6440001111')));
 
 console.log('executivePassExcel self-test ok');

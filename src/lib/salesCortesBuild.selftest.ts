@@ -76,7 +76,7 @@ const roster = buildCortesRoster({
 });
 
 const sept = roster.filter((r) => r.timestamp.startsWith('2026-09-01') || r.id.includes('2026-09-01'));
-assert.equal(sept.length, 3, '1 de septiembre debe tener 3 sucursales');
+assert.equal(sept.length, 3, '1 de septiembre: Matriz, Huatabampo y el corte real de Navojoa');
 assert.equal(assertThreeBranchesPerDay(roster), true);
 assert.equal(sept.filter((r) => r.branchId === 'b-navojoa').length, 1);
 assert.equal(sept.find((r) => r.branchId === 'b-navojoa')?.id, 'SES-NAV-1');

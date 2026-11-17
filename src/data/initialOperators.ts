@@ -16,7 +16,7 @@ export const INITIAL_OPERATORS: Operator[] = [
     name: 'Juan Pérez', 
     username: 'juan', 
     password: '123', 
-    branchIds: ['b-navojoa'], 
+    branchIds: ['b-matriz'], 
     role: 'manager',
     isMainAdmin: false,
     createdAt: '2026-01-15'

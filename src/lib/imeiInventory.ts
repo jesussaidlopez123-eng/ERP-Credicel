@@ -716,7 +716,7 @@ export function auditEquipmentInventory(
         productId: product.id,
         productName: product.name,
         productCode: product.code,
-        detail: `${imei} está en ${product.name} sin tienda. No se perdió: hay que asignarlo a Matriz, Navojoa o Huatabampo.`
+        detail: `${imei} está en ${product.name} sin tienda. No se perdió: hay que asignarlo a Matriz o Huatabampo.`
       });
     }
 

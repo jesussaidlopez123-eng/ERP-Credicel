@@ -5,7 +5,13 @@ import {
 import { Branch, Operator } from '../types';
 import Logo from './Logo';
 import { INITIAL_OPERATORS } from '../data/initialOperators';
-import { ADMIN_WORKSPACE, ALL_BRANCHES, getBranchDisplayName, normalizeBranchId } from '../data/initialBranches';
+import {
+  ADMIN_WORKSPACE,
+  COMMERCIAL_BRANCHES,
+  getBranchDisplayName,
+  liveOperatorBranchIds,
+  normalizeBranchId
+} from '../data/initialBranches';
 import { normalizeRole, roleLabel } from '../lib/roles';
 import { isAfterCashClose } from '../lib/shiftHours';
 
@@ -18,7 +24,7 @@ interface LoginProps {
 export default function Login({ 
   onLogin, 
   operators = INITIAL_OPERATORS, 
-  branches = ALL_BRANCHES 
+  branches = COMMERCIAL_BRANCHES
 }: LoginProps) {
   const [selectedOperatorId, setSelectedOperatorId] = useState<string>('');
   const [selectedBranchId, setSelectedBranchId] = useState<string>('');
@@ -27,7 +33,7 @@ export default function Login({
   const [error, setError] = useState<string>('');
 
   const safeOperators = Array.isArray(operators) && operators.length > 0 ? operators : INITIAL_OPERATORS;
-  const safeBranches = Array.isArray(branches) && branches.length > 0 ? branches : ALL_BRANCHES;
+  const safeBranches = Array.isArray(branches) && branches.length > 0 ? branches : COMMERCIAL_BRANCHES;
 
   React.useEffect(() => {
     if (!selectedOperatorId && safeOperators.length > 0) {
@@ -44,9 +50,7 @@ export default function Login({
   const assignedBranch: Branch = React.useMemo(() => {
     if (!selectedOperator) return safeBranches[0];
     if (normalizeRole(selectedOperator.role) === 'admin') return ADMIN_WORKSPACE;
-    const allowed = (selectedOperator.branchIds || [])
-      .map((id) => normalizeBranchId(id))
-      .filter((id) => id && id !== 'all');
+    const allowed = liveOperatorBranchIds(selectedOperator.branchIds);
     const preferred = selectedBranchId && allowed.includes(normalizeBranchId(selectedBranchId))
       ? normalizeBranchId(selectedBranchId)
       : (allowed[0] || safeBranches[0]?.id);
@@ -149,7 +153,7 @@ export default function Login({
                 >
                   {safeOperators.map((op) => {
                     const isAdminOp = normalizeRole(op.role) === 'admin';
-                    const branchNames = (op.branchIds || [])
+                    const branchNames = liveOperatorBranchIds(op.branchIds)
                       .map((id) => getBranchDisplayName(id))
                       .filter((name) => name && name !== 'Administración');
                     return (
@@ -186,7 +190,7 @@ export default function Login({
                     onChange={(e) => setSelectedBranchId(e.target.value)}
                     className="w-full px-3 py-2 bg-white border border-blue-200 rounded-xl text-sm font-semibold text-blue-950"
                   >
-                    {(selectedOperator.branchIds || []).map((id) => (
+                    {liveOperatorBranchIds(selectedOperator.branchIds).map((id) => (
                         <option key={id} value={id}>
                           {getBranchDisplayName(id)}
                         </option>

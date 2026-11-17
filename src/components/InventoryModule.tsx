@@ -28,7 +28,7 @@ import {
   ScanSearch
 } from 'lucide-react';
 import { Product, Branch, Operator, InventoryMovement, SaleTicket, CreditAccount } from '../types';
-import { ALL_BRANCHES, getBranchDisplayName } from '../data/initialBranches';
+import { ACTIVE_BRANCHES, ALL_BRANCHES, getBranchDisplayName } from '../data/initialBranches';
 import {
   addImeisToProduct,
   applyEquipmentIntegrity,
@@ -1588,7 +1588,7 @@ function InventoryModule({
                   Matriz {equipmentAudit.totals['b-matriz']}
                 </span>
                 <span className="px-2 py-0.5 rounded-lg bg-white border border-slate-200 text-[10px] font-extrabold text-slate-800">
-                  Navojoa {equipmentAudit.totals['b-navojoa']}
+                  Navojoa (cerrada) {equipmentAudit.totals['b-navojoa']}
                 </span>
                 <span className="px-2 py-0.5 rounded-lg bg-white border border-slate-200 text-[10px] font-extrabold text-slate-800">
                   Huatabampo {equipmentAudit.totals['b-huatabampo']}
@@ -1695,7 +1695,7 @@ function InventoryModule({
                   </th>
                   <th className="p-3 text-center w-32 bg-emerald-950">
                     <div className="flex items-center justify-center gap-1.5">
-                      <span>NAVOJOA</span>
+                      <span>NAVOJOA (CERRADA)</span>
                       {activeInventoryTab === 'equipo' && (
                         <span className="text-amber-300 font-black tabular-nums">{equipmentAudit.totals['b-navojoa']}</span>
                       )}
@@ -2188,7 +2188,7 @@ function InventoryModule({
                     className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-bold text-slate-900 bg-white"
                   >
                     <option value="">Seleccionar destino…</option>
-                    {ALL_BRANCHES.map(b => (
+                    {ACTIVE_BRANCHES.map(b => (
                       <option key={b.id} value={b.id}>
                         {b.name}
                       </option>
@@ -2313,7 +2313,7 @@ function InventoryModule({
                     className="w-full px-2.5 py-2 border border-slate-300 rounded-xl text-xs font-bold text-slate-900 bg-white"
                   >
                     <option value="">Seleccionar destino…</option>
-                    {ALL_BRANCHES.map(b => (
+                    {ACTIVE_BRANCHES.map(b => (
                       <option key={b.id} value={b.id}>
                         {b.name}
                       </option>
@@ -3229,7 +3229,7 @@ function InventoryModule({
                             {orphans.length} sin sucursal. Asigne a la tienda donde está el equipo físico:
                           </p>
                           <div className="flex flex-wrap gap-1">
-                            {ALL_BRANCHES.map((branch) => (
+                            {ACTIVE_BRANCHES.map((branch) => (
                               <button
                                 key={branch.id}
                                 type="button"
@@ -3259,7 +3259,7 @@ function InventoryModule({
                         <span className="block font-sans text-[10px] text-slate-500">{row.branchName}</span>
                       </button>
                       <div className="flex items-center gap-1 shrink-0">
-                        {row.unassigned && ALL_BRANCHES.map((branch) => (
+                        {row.unassigned && ACTIVE_BRANCHES.map((branch) => (
                           <button
                             key={branch.id}
                             type="button"
@@ -3267,7 +3267,7 @@ function InventoryModule({
                             className="px-1.5 py-1 text-[9px] bg-amber-800 hover:bg-amber-900 text-white rounded font-sans font-extrabold cursor-pointer"
                             title={`Asignar a ${branch.name}`}
                           >
-                            {branch.name === 'Huatabampo' ? 'HUA' : branch.name === 'Navojoa' ? 'NAV' : 'MTZ'}
+                            {branch.name === 'Huatabampo' ? 'HUA' : 'MTZ'}
                           </button>
                         ))}
                         <button

@@ -1,5 +1,5 @@
 import type { AppNotification, InventoryMovement, MerchandiseReceiptDetails, MerchandiseReceiptLine, Operator } from '../types';
-import { getBranchDisplayName, hasCashTill, normalizeBranchId } from '../data/initialBranches';
+import { getBranchDisplayName, isStoreBranch, normalizeBranchId } from '../data/initialBranches';
 import { safeFormatDate, safeFormatTime } from './dateUtils';
 import { newUniqueId } from './ids';
 import { normalizeRole } from './roles';
@@ -103,7 +103,7 @@ export function arrivalFromMovement(movement: InventoryMovement): MerchandiseArr
   if (!movement) return null;
   if (movement.type !== 'ingreso' && movement.type !== 'traspaso') return null;
   const dest = normalizeBranchId(movement.targetBranchId);
-  if (!dest || !hasCashTill(dest)) return null;
+  if (!dest || !isStoreBranch(dest)) return null;
   const qty = Math.abs(Number(movement.quantity) || 0);
   if (qty <= 0) return null;
   const reason = `${movement.reason || ''} ${movement.details || ''}`.toLowerCase();

@@ -5,7 +5,7 @@ import { Branch, Operator, ModuleId, AppNotification, Product, SaleTicket, Expen
 import { INITIAL_PRODUCTS } from '../data/initialProducts';
 import { INITIAL_REPAIR_PRICES } from '../data/initialRepairPrices';
 import { INITIAL_OPERATORS } from '../data/initialOperators';
-import { ALL_BRANCHES, getBranchDisplayName, hasCashTill, normalizeBranchId } from '../data/initialBranches';
+import { ALL_BRANCHES, COMMERCIAL_BRANCHES, getBranchDisplayName, hasCashTill, normalizeBranchId } from '../data/initialBranches';
 import { canOpenModule, defaultModuleForOperator, normalizeRole } from '../lib/roles';
 import { Bell, CalendarDays, Menu, Megaphone } from 'lucide-react';
 import {
@@ -33,6 +33,7 @@ import {
   closeOpenShiftForBranch,
   recoverMissingDailyCortes,
   purgeHollowAutoCloseCortesFromFirestore,
+  retireNavojoaZeroCortesFromFirestore,
   findSessionForCorteClose,
   subscribeToCreditAccounts,
   saveCreditAccountToFirestore,
@@ -1060,6 +1061,9 @@ export default function Dashboard({
       }
       void purgeHollowAutoCloseCortesFromFirestore().catch((err) =>
         console.warn('[CorteX] No se pudieron limpiar cortes 23:00 vacíos:', err)
+      );
+      void retireNavojoaZeroCortesFromFirestore().catch((err) =>
+        console.warn('[CorteX] No se pudo retirar Navojoa de cortes en $0:', err)
       );
     };
     void migrateAndRecover();
@@ -2720,7 +2724,7 @@ export default function Dashboard({
             expenses={expenses}
             currentBranch={currentBranch}
             currentOperator={currentOperator}
-            allBranches={ALL_BRANCHES}
+            allBranches={COMMERCIAL_BRANCHES}
             cortesX={cortesX}
             branchCashFunds={branchCashFunds}
             onOpenNoticeModal={() => setIsCreateNoticeOpen(true)}
@@ -2791,7 +2795,7 @@ export default function Dashboard({
             onUpdateOperators={onUpdateOperators}
             currentOperator={currentOperator}
             currentBranch={currentBranch}
-            allBranches={ALL_BRANCHES}
+            allBranches={COMMERCIAL_BRANCHES}
           />
         );
       default:
@@ -2962,7 +2966,7 @@ export default function Dashboard({
           onAddNotification={stableAddNotification}
           currentOperator={currentOperator}
           currentBranch={currentBranch}
-          branches={ALL_BRANCHES}
+          branches={COMMERCIAL_BRANCHES}
           operators={operators}
         />
       </LazyWhen>

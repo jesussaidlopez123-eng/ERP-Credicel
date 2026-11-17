@@ -720,7 +720,7 @@ function PosModule({
       return;
     }
     if (!isAdminUser && !hasCashTill(currentBranch.id)) {
-      setSaleError('Administración no cobra. Entra a Matriz, Navojoa o Huatabampo para registrar una venta.');
+      setSaleError('Administración no cobra. Entra a Matriz o Huatabampo para registrar una venta.');
       return;
     }
     if (cart.length === 0) return;
@@ -773,7 +773,7 @@ function PosModule({
         };
       }
     } else if (!hasCashTill(currentBranch.id)) {
-      setSaleError('Administración no cobra. Entra a Matriz, Navojoa o Huatabampo para registrar una venta.');
+      setSaleError('Administración no cobra. Entra a Matriz o Huatabampo para registrar una venta.');
       return;
     }
 

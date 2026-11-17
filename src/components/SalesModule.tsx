@@ -35,7 +35,7 @@ import { corteShiftHours, formatCorteDayHeading } from '../lib/corteDayHours';
 import { buildCortesRoster, cashierNameFromSession, CORTES_VISIBLE_DAYS, todayBranchStats } from '../lib/salesCortesBuild';
 import { ticketFolioLabel } from '../lib/ids';
 import { deleteExpenseFromFirestore, deleteSaleTicketFromFirestore } from '../lib/firebase';
-import { ALL_BRANCHES, COMMERCIAL_BRANCHES, getBranchDisplayName, hasCashTill, normalizeBranchId } from '../data/initialBranches';
+import { ALL_BRANCHES, COMMERCIAL_BRANCHES, getBranchDisplayName, isStoreBranch, normalizeBranchId } from '../data/initialBranches';
 import { authorizeWithAdminPassword } from '../lib/inventoryAuth';
 import { expenseAppearsOnCorteX, isOpenShiftMovement } from '../lib/historicSale';
 import { isCancelledSale } from '../lib/corteCategories';
@@ -131,11 +131,11 @@ function SalesModule({
 
   const todayIso = todayCashDateKey();
 
-  // Fixed canonical branches list (Navojoa always 1st, Huatabampo always 2nd)
   const branchesList = useMemo(() => [
     { id: 'all', name: 'Todas las sucursales' },
-    { id: 'b-navojoa', name: 'Navojoa' },
-    { id: 'b-huatabampo', name: 'Huatabampo' }
+    { id: 'b-matriz', name: 'Matriz' },
+    { id: 'b-huatabampo', name: 'Huatabampo' },
+    { id: 'b-navojoa', name: 'Navojoa (historial)' }
   ], []);
 
   const getBranchName = (branchId?: string): string => {
@@ -268,7 +268,7 @@ function SalesModule({
     return safeTickets.filter(ticket => {
       if (isCancelledSale(ticket)) return false;
       const normBId = normalizeBranchId(ticket.branchId);
-      if (!hasCashTill(normBId)) return false;
+      if (!isStoreBranch(normBId)) return false;
       if (selectedBranchId !== 'all' && normBId !== selectedBranchId) {
         return false;
       }
@@ -299,7 +299,7 @@ function SalesModule({
     return safeExpenses.filter(expense => {
       if (!expenseAppearsOnCorteX(expense)) return false;
       const normBId = normalizeBranchId(expense.branchId);
-      if (!hasCashTill(normBId)) return false;
+      if (!isStoreBranch(normBId)) return false;
       if (selectedBranchId !== 'all' && normBId !== selectedBranchId) {
         return false;
       }

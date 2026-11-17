@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Check, FileSpreadsheet, ScanLine, Smartphone, X } from 'lucide-react';
 import { InventoryMovement, Product, SaleTicket } from '../types';
-import { ALL_BRANCHES, hasCashTill, normalizeBranchId } from '../data/initialBranches';
+import { ALL_BRANCHES, isStoreBranch, normalizeBranchId } from '../data/initialBranches';
 import { imeisEqual } from '../lib/imeiInventory';
 import {
   applyImeiCountScan,
@@ -39,7 +39,7 @@ export default function InventoryImeiCountModal({
   initialBranchId
 }: InventoryImeiCountModalProps) {
   const [branchId, setBranchId] = useState(
-    hasCashTill(initialBranchId) ? normalizeBranchId(initialBranchId) : 'b-matriz'
+    isStoreBranch(initialBranchId) ? normalizeBranchId(initialBranchId) : 'b-matriz'
   );
   const [draft, setDraft] = useState('');
   const [scanned, setScanned] = useState<string[]>([]);
@@ -51,7 +51,7 @@ export default function InventoryImeiCountModal({
 
   useEffect(() => {
     if (!isOpen) return;
-    setBranchId(hasCashTill(initialBranchId) ? normalizeBranchId(initialBranchId) : 'b-matriz');
+    setBranchId(isStoreBranch(initialBranchId) ? normalizeBranchId(initialBranchId) : 'b-matriz');
     setDraft('');
     setScanned([]);
     setFlash('');

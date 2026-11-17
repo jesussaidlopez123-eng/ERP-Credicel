@@ -1,4 +1,4 @@
-import { hasCashTill, normalizeBranchId } from '../data/initialBranches';
+import { isStoreBranch, normalizeBranchId } from '../data/initialBranches';
 import { safeDateIsoKey } from './dateUtils';
 
 export function branchDateKey(branchId: string, dateKey: string): string {
@@ -14,7 +14,7 @@ export function indexByBranchDate<T>(
   const map = new Map<string, T[]>();
   for (const row of rows || []) {
     const branchId = normalizeBranchId(branchOf(row));
-    if (!hasCashTill(branchId)) continue;
+    if (!isStoreBranch(branchId)) continue;
     const dateKey = safeDateIsoKey(timeOf(row));
     if (!dateKey) continue;
     const key = branchDateKey(branchId, dateKey);

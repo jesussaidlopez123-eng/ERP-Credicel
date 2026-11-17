@@ -1,6 +1,6 @@
 # CREDI CEL — ERP / POS Multi-Sucursal
 
-Sistema de punto de venta y ERP para sucursales (Matriz, Navojoa y Huatabampo): cobro, inventario con IMEI, cortes de caja, gastos, créditos, reparaciones y reportes.
+Sistema de punto de venta y ERP para sucursales (Matriz y Huatabampo; Navojoa queda en historial): cobro, inventario con IMEI, cortes de caja, gastos, créditos, reparaciones y reportes.
 
 Las etiquetas de producto se imprimen desde **Inventario → Etiquetas**. En una **Ribetec RT420BE** el programa manda un PDF **3.5 × 2.5 cm** (35 × 25 mm, horizontal), una etiqueta por avance. En **ajustes de impresión** debe quedar: impresora RT420BE, papel **35 × 25 mm**, orientación **Horizontal**, escala **100%** (no ajustar), márgenes **Ninguno**, 1 página por hoja. No uses Carta ni 4 × 6. Puedes **Descargar PDF** y imprimirlo igual. El rollo **58 mm** sigue disponible para ticket térmico. En **tablet Android** (Matriz, Bluetooth) el ticket se manda a **RawBT como ESC/POS**: letra alta, corte al final y sin una hoja en blanco. Toca **Imprimir ticket**. La primera vez pide instalar RawBT y dejar la térmica ya emparejada. En RawBT el modo debe ser **ESC/POS** (no “imprimir como imagen”). Si el rollo sale vacío, usa **Imprimir como foto**. Un iPad casi no ve térmicas baratas (no son AirPrint).
 
@@ -12,7 +12,7 @@ Correcciones de lógica aplicadas: una sola sesión de caja abierta por sucursal
 
 - **Recargar la página:** pide de nuevo la contraseña. Las ventas ya cobradas, gastos y el turno de caja viven en la nube. El ticket que **aún no cobras** se recupera en ese mismo equipo.
 - **Otra computadora o celular, misma sucursal:** se engancha al **mismo turno**. No abre una caja nueva. Lo que ya se cobró aparece en ambos. El carrito sin cobrar se queda solo en el equipo donde se armó.
-- **Otra sucursal:** Matriz, Navojoa y Huatabampo tienen turnos independientes.
+- **Otra sucursal:** Matriz y Huatabampo tienen turnos independientes. Navojoa ya no abre caja; sus cortes con movimiento se conservan.
 - **Cierre 11:00 p.m. (hora Sonora):** si dejan la sesión abierta, a las 11:00 p.m. el sistema registra el corte, marca las ventas de esa caja y cierra la sesión. **Si ya pasaron las 11:00 p.m. y el corte no se guardó**, aún se puede cerrar el turno (Corte → Cerrar). No se abre una caja nueva de ventas hasta después de medianoche. Si la nube no responde, el corte queda en ese equipo y se sube al volver la conexión. El cierre automático **no cambia el fondo de caja**. El ticket de corte se imprime con las ventas y gastos del día (no en ceros).
 - **Fondo de caja:** entra al arqueo (fondo inicial + efectivo − gastos del cajón). Al cerrar, el recuadro propone **el mismo fondo con el que abrió el turno**; si confirman sin cambiarlo, **mañana abre con ese monto**. El cierre automático de las 11:00 p.m. no lo borra. No se inventa $1000.
 - Un turno de **hoy** no se marca cerrado antes de las 11:00 p.m. El sistema **ya no borra** cortes guardados.
@@ -33,7 +33,7 @@ Correcciones de lógica aplicadas: una sola sesión de caja abierta por sucursal
 - **Accesorios:** el stock vive en Matriz, Navojoa o Huatabampo. Al venderse se descuenta solo de la sucursal de la venta. Un guardado viejo de otra caja no puede bajar el stock de las demás. En **ingreso** y **traspaso** el destino empieza vacío: hay que elegir sucursal. El ingreso pide **Aceptar** mostrando a qué tienda van las piezas. Traspasos y ajustes piden la contraseña del operador en sesión; si está mal, no se aplica el cambio.
 - **Borrar una venta:** en **Ventas → Tickets**, en el **historial de un corte** y en el **corte del turno en curso**, Eliminar pide la **contraseña de un administrador**. La de cajero o encargado no vale. El stock e IMEI vuelven a la sucursal y el corte se recalcula.
 - **Borrar un gasto del turno abierto:** en **Ventas → Gastos** (solo los que aún no tienen corte) y en el **corte del turno en curso**, Eliminar pide la misma contraseña de administrador. El gasto sale de la nube, del equipo y de la caja esperada. Un gasto ya sellado en un corte cerrado no se borra desde ahí.
-- **Venta atrasada (admin):** desde el punto de venta de Administración se arma el ticket y, al cobrar, se elige sucursal (Matriz, Navojoa o Huatabampo) y fecha. Si ese corte ya cerró, la venta entra a ese día.
+- **Venta atrasada (admin):** desde el punto de venta de Administración se arma el ticket y, al cobrar, se elige sucursal (Matriz o Huatabampo) y fecha. Si ese corte ya cerró, la venta entra a ese día.
 
 ## Sistema híbrido: primero el equipo, luego la nube
 

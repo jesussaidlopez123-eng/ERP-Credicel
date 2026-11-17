@@ -1,4 +1,10 @@
-import { ADMIN_WORKSPACE, ALL_BRANCHES, normalizeBranchId } from '../data/initialBranches';
+import {
+  ADMIN_WORKSPACE,
+  ALL_BRANCHES,
+  hasCashTill,
+  liveOperatorBranchIds,
+  normalizeBranchId
+} from '../data/initialBranches';
 import { Branch, ModuleId, Operator } from '../types';
 
 export type AppRole = 'admin' | 'manager' | 'cashier';
@@ -118,13 +124,12 @@ export function resolveOperatorWorkspace(
   branches: Branch[] = ALL_BRANCHES
 ): Branch {
   if (normalizeRole(operator.role) === 'admin') return ADMIN_WORKSPACE;
-  const allowed = (operator.branchIds || [])
-    .map((id) => normalizeBranchId(id))
-    .filter((id) => id && id !== 'all');
+  const liveBranches = branches.filter((branch) => hasCashTill(branch.id));
+  const allowed = liveOperatorBranchIds(operator.branchIds);
   const currentId = currentBranch ? normalizeBranchId(currentBranch.id) : '';
-  if (currentId && allowed.includes(currentId)) {
-    return branches.find((b) => b.id === currentId) || currentBranch || branches[0];
+  if (currentId && allowed.includes(currentId) && hasCashTill(currentId)) {
+    return liveBranches.find((b) => b.id === currentId) || currentBranch || liveBranches[0];
   }
   const first = allowed[0];
-  return branches.find((b) => b.id === first) || branches[0] || ADMIN_WORKSPACE;
+  return liveBranches.find((b) => b.id === first) || liveBranches[0] || ADMIN_WORKSPACE;
 }

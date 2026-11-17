@@ -64,13 +64,13 @@ assert.equal(canOpenModule(manager, 'inventory'), false);
 assert.equal(canOpenModule(manager, 'executive'), false);
 
 const moved = resolveOperatorWorkspace(cashier, { id: 'b-matriz', name: 'Matriz' });
-assert.equal(moved.id, 'b-navojoa');
+assert.equal(moved.id, 'b-matriz');
 
 const stillThere = resolveOperatorWorkspace(cashierWithInventory, {
   id: 'b-navojoa',
   name: 'Navojoa'
 });
-assert.equal(stillThere.id, 'b-navojoa');
+assert.equal(stillThere.id, 'b-matriz');
 
 const admin: Operator = {
   id: 'a1',

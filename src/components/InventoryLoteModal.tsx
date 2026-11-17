@@ -11,7 +11,7 @@ import {
   X
 } from 'lucide-react';
 import { InventoryMovement, Product, SaleTicket } from '../types';
-import { ALL_BRANCHES, getBranchDisplayName } from '../data/initialBranches';
+import { ACTIVE_BRANCHES, getBranchDisplayName } from '../data/initialBranches';
 import ProductSearchSelect from './ProductSearchSelect';
 import { accessoryStockAt } from '../lib/accessoryInventory';
 import { imeisAtBranch } from '../lib/imeiInventory';
@@ -281,7 +281,7 @@ export default function InventoryLoteModal({
                 className="w-full px-3 py-2.5 border border-slate-300 rounded-xl text-xs font-bold text-slate-900 bg-white"
               >
                 <option value="">Seleccionar sucursal…</option>
-                {ALL_BRANCHES.map((branch) => (
+                {ACTIVE_BRANCHES.map((branch) => (
                   <option key={branch.id} value={branch.id}>
                     {branch.name}
                   </option>
