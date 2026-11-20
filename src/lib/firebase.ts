@@ -1597,19 +1597,33 @@ function withStaleBranchDeletes(server: Product | null, payload: Record<string, 
   return next;
 }
 
+const productSaveTails = new Map<string, Promise<unknown>>();
+
+function enqueueProductSave<T>(productId: string, work: () => Promise<T>): Promise<T> {
+  const prev = productSaveTails.get(productId) || Promise.resolve();
+  const next = prev.catch(() => undefined).then(work);
+  productSaveTails.set(productId, next);
+  void next.finally(() => {
+    if (productSaveTails.get(productId) === next) productSaveTails.delete(productId);
+  });
+  return next;
+}
+
 export async function saveProductToFirestore(product: Product, base?: InventorySnapshot | Product | null) {
-  try {
-    const docRef = doc(db, PRODUCTS_COLLECTION, product.id);
-    await runTransaction(db, async (tx) => {
-      const snap = await tx.get(docRef);
-      const server = snap.exists() ? ({ id: snap.id, ...snap.data() } as Product) : null;
-      const merged = applyInventoryWrite(server, product, base || null);
-      tx.set(docRef, withStaleBranchDeletes(server, cleanForFirestore(merged)), { merge: true });
-    });
-  } catch (err) {
-    console.error('[Firestore] Error saving product:', err);
-    throw err;
-  }
+  return enqueueProductSave(product.id, async () => {
+    try {
+      const docRef = doc(db, PRODUCTS_COLLECTION, product.id);
+      await runTransaction(db, async (tx) => {
+        const snap = await tx.get(docRef);
+        const server = snap.exists() ? ({ id: snap.id, ...snap.data() } as Product) : null;
+        const merged = applyInventoryWrite(server, product, base || null);
+        tx.set(docRef, withStaleBranchDeletes(server, cleanForFirestore(merged)), { merge: true });
+      });
+    } catch (err) {
+      console.error('[Firestore] Error saving product:', err);
+      throw err;
+    }
+  });
 }
 
 export async function saveProductsBatchToFirestore(products: Product[], bases?: Array<InventorySnapshot | Product | null | undefined>) {

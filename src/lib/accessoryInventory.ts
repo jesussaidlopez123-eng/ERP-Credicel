@@ -1,6 +1,7 @@
 import { Product } from '../types';
 import {
   applyEquipmentIntegrity,
+  INVENTORY_BRANCH_IDS,
   isEquipmentProduct,
   toInventoryBranchId,
   type InventoryBranchId
@@ -36,10 +37,16 @@ export function visibleAccessoryStock(product: Product): Record<InventoryBranchI
     if (leftover > 0) clean['b-matriz'] = leftover;
     return clean;
   }
+  const hasCanonical = new Set(
+    keys.filter((key) => (INVENTORY_BRANCH_IDS as readonly string[]).includes(key))
+  );
   for (const [raw, qty] of Object.entries(map)) {
     const n = Math.max(0, Math.round((Number(qty) || 0) * 100) / 100);
     if (n <= 0) continue;
-    clean[toInventoryBranchId(raw)] += n;
+    const dest = toInventoryBranchId(raw);
+    const isCanonical = raw === dest;
+    if (!isCanonical && hasCanonical.has(dest)) continue;
+    clean[dest] += n;
   }
   return clean;
 }

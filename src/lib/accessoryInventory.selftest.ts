@@ -29,9 +29,18 @@ const hidden = sanitizeAccessoryProduct(
   })
 );
 assert.equal(accessoryStockAt(hidden, 'b-matriz'), 5);
-assert.equal(accessoryStockAt(hidden, 'b-navojoa'), 5);
-assert.equal(hidden.stock, 10);
+assert.equal(accessoryStockAt(hidden, 'b-navojoa'), 2);
+assert.equal(hidden.stock, 7);
 assert.ok(!hidden.branchStock?.all);
+
+const noDoubleAlias = sanitizeAccessoryProduct(
+  mica({
+    stock: 200,
+    branchStock: { 'b-matriz': 100, all: 100, matriz: 100 }
+  })
+);
+assert.equal(accessoryStockAt(noDoubleAlias, 'b-matriz'), 100);
+assert.equal(noDoubleAlias.stock, 100);
 
 const legacy = sanitizeAccessoryProduct(mica({ stock: 4 }));
 assert.equal(accessoryStockAt(legacy, 'b-matriz'), 4);

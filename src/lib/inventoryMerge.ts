@@ -63,24 +63,109 @@ function asProductForStock(incoming: Product, snap: InventorySnapshot): Product 
   };
 }
 
+function accessoryStockDistance(
+  a: Record<string, number>,
+  b: Record<string, number>
+): number {
+  return INVENTORY_BRANCH_IDS.reduce(
+    (n, id) => n + Math.abs((a[id] || 0) - (b[id] || 0)),
+    0
+  );
+}
+
+function accessoryDeltaStock(
+  server: Record<string, number>,
+  incoming: Record<string, number>,
+  base: Record<string, number>
+): Record<(typeof INVENTORY_BRANCH_IDS)[number], number> {
+  const result = emptyBranchStock();
+  for (const branch of INVENTORY_BRANCH_IDS) {
+    const delta = (incoming[branch] || 0) - (base[branch] || 0);
+    result[branch] = Math.max(0, (server[branch] || 0) + delta);
+  }
+  return result;
+}
+
+function accessoryStocksMatch(a: Product, b: Product): boolean {
+  return accessoryStockDistance(visibleAccessoryStock(a), visibleAccessoryStock(b)) === 0;
+}
+
+/**
+ * Si la nube ya trae el ajuste/ingreso/venta, volver a restar el delta
+ * deja el anaquel en 0; volver a sumarlo lo duplica.
+ * Un conteo ya guardado (server == incoming) no se vuelve a aplicar.
+ * Un envío viejo, cuando ya hubo otro cambio después, tampoco debe
+ * reescribir el anaquel: si el delta parte de un base que ya no es la
+ * nube y al aplicarlo nos alejamos del incoming, se ignora.
+ */
+export function alreadyAbsorbedAccessoryWrite(
+  server: Product,
+  incoming: Product,
+  base?: InventorySnapshot | null
+): boolean {
+  const serverVis = visibleAccessoryStock(server);
+  const incomingVis = visibleAccessoryStock(incoming);
+  if (accessoryStockDistance(serverVis, incomingVis) === 0) return true;
+  if (!base) return false;
+  const baseVis = visibleAccessoryStock(asProductForStock(incoming, base));
+  if (accessoryStockDistance(serverVis, baseVis) === 0) return false;
+  const trial = accessoryDeltaStock(serverVis, incomingVis, baseVis);
+  return accessoryStockDistance(trial, incomingVis) > accessoryStockDistance(serverVis, incomingVis);
+}
+
+export function pruneAbsorbedInventoryWrites(
+  cloud: Product[],
+  writes: PendingInventoryWrite[]
+): PendingInventoryWrite[] {
+  if (!writes.length) return writes;
+  const byId = new Map(cloud.map((p) => [p.id, p]));
+  const lastLandedIndex = new Map<string, number>();
+  writes.forEach((write, index) => {
+    const incoming = write.incoming;
+    if (!incoming?.id) return;
+    if (isEquipmentProduct(incoming)) return;
+    const server = byId.get(incoming.id);
+    if (server && accessoryStocksMatch(server, incoming)) {
+      lastLandedIndex.set(incoming.id, index);
+    }
+  });
+  return writes.filter((write, index) => {
+    const incoming = write.incoming;
+    if (!incoming?.id) return true;
+    if (isEquipmentProduct(incoming)) return true;
+    const landedAt = lastLandedIndex.get(incoming.id);
+    return landedAt === undefined || index > landedAt;
+  });
+}
+
 function applyAccessoryWrite(server: Product, incoming: Product, base?: InventorySnapshot | null): Product {
   const catalog = { ...server, ...incoming };
   const serverVis = visibleAccessoryStock(server);
   const incomingVis = visibleAccessoryStock(incoming);
   const result = emptyBranchStock();
 
+  if (alreadyAbsorbedAccessoryWrite(server, incoming, base)) {
+    return sanitizeAccessoryProduct({
+      ...catalog,
+      branchStock: serverVis,
+      stock: INVENTORY_BRANCH_IDS.reduce((n, id) => n + (serverVis[id] || 0), 0)
+    });
+  }
+
   if (base) {
     const baseVis = visibleAccessoryStock(asProductForStock(incoming, base));
-    for (const branch of INVENTORY_BRANCH_IDS) {
-      const delta = (incomingVis[branch] || 0) - (baseVis[branch] || 0);
-      result[branch] = Math.max(0, (serverVis[branch] || 0) + delta);
-    }
-  } else {
-    // Sin foto previa no se baja stock: un guardado viejo con 10 piezas
-    // no puede dejar Navojoa en 10 si la nube tiene 155.
-    for (const branch of INVENTORY_BRANCH_IDS) {
-      result[branch] = Math.max(incomingVis[branch] || 0, serverVis[branch] || 0);
-    }
+    const next = accessoryDeltaStock(serverVis, incomingVis, baseVis);
+    return sanitizeAccessoryProduct({
+      ...catalog,
+      branchStock: next,
+      stock: INVENTORY_BRANCH_IDS.reduce((n, id) => n + (next[id] || 0), 0)
+    });
+  }
+
+  // Sin foto previa no se baja stock: un guardado viejo con 10 piezas
+  // no puede dejar Navojoa en 10 si la nube tiene 155.
+  for (const branch of INVENTORY_BRANCH_IDS) {
+    result[branch] = Math.max(incomingVis[branch] || 0, serverVis[branch] || 0);
   }
 
   return sanitizeAccessoryProduct({
@@ -278,6 +363,34 @@ export type PendingInventoryWrite = {
   base?: InventorySnapshot | null;
 };
 
+function foldAccessoryWrites(server: Product | undefined, writes: PendingInventoryWrite[]): Product {
+  const first = writes[0]?.incoming;
+  if (!first) return server as Product;
+  if (!server) {
+    let state = applyInventoryWrite(null, first, writes[0].base);
+    for (const write of writes.slice(1)) {
+      state = applyInventoryWrite(state, write.incoming, write.base);
+    }
+    return state;
+  }
+  if (isEquipmentProduct(first) || isEquipmentProduct(server)) {
+    let state = server;
+    for (const write of writes) {
+      state = applyInventoryWrite(state, write.incoming, write.base);
+    }
+    return state;
+  }
+  let start = 0;
+  writes.forEach((write, index) => {
+    if (accessoryStocksMatch(server, write.incoming)) start = index + 1;
+  });
+  let state = server;
+  for (const write of writes.slice(start)) {
+    state = applyInventoryWrite(state, write.incoming, write.base);
+  }
+  return state;
+}
+
 /** Aplica las bajas/altas que este equipo todavía no confirma en la nube. */
 export function applyPendingInventoryWrites(
   catalog: Product[],
@@ -286,13 +399,18 @@ export function applyPendingInventoryWrites(
   if (!writes.length) return catalog;
   const byId = new Map(catalog.map((p) => [p.id, p]));
   const order = catalog.map((p) => p.id);
+  const grouped = new Map<string, PendingInventoryWrite[]>();
   for (const write of writes) {
     const incoming = write.incoming;
     if (!incoming?.id) continue;
-    const server = byId.get(incoming.id);
-    const merged = applyInventoryWrite(server, incoming, write.base);
-    if (!byId.has(incoming.id)) order.push(incoming.id);
-    byId.set(incoming.id, merged);
+    const list = grouped.get(incoming.id) || [];
+    list.push(write);
+    grouped.set(incoming.id, list);
+  }
+  for (const [id, productWrites] of grouped) {
+    const merged = foldAccessoryWrites(byId.get(id), productWrites);
+    if (!byId.has(id)) order.push(id);
+    byId.set(id, merged);
   }
   return order.map((id) => byId.get(id)).filter((p): p is Product => Boolean(p));
 }
@@ -302,14 +420,13 @@ export function mergePendingInventoryWrites(
   fromOutbox: PendingInventoryWrite[],
   local: PendingInventoryWrite[]
 ): PendingInventoryWrite[] {
-  const byId = new Map<string, PendingInventoryWrite>();
-  for (const write of fromOutbox) {
-    if (write?.incoming?.id) byId.set(write.incoming.id, write);
-  }
-  for (const write of local) {
-    if (write?.incoming?.id) byId.set(write.incoming.id, write);
-  }
-  return Array.from(byId.values());
+  const localIds = new Set(
+    local.map((write) => write?.incoming?.id).filter((id): id is string => Boolean(id))
+  );
+  const extras = fromOutbox.filter(
+    (write) => write?.incoming?.id && !localIds.has(write.incoming.id)
+  );
+  return [...extras, ...local];
 }
 
 export function pendingProductWritesFromOutboxPayload(payload: unknown): PendingInventoryWrite[] {
@@ -416,10 +533,8 @@ export function applyLiveCatalog(params: {
     movements: params.movements,
     tickets: params.tickets
   });
-  const overlaid = applyPendingInventoryWrites(params.cloud, [
-    ...fromKardex,
-    ...(params.pendingWrites || [])
-  ]);
+  const pending = pruneAbsorbedInventoryWrites(params.cloud, params.pendingWrites || []);
+  const overlaid = applyPendingInventoryWrites(params.cloud, [...fromKardex, ...pending]);
   const sold = collectSoldImeis(params.tickets || []);
   for (const raw of params.extraSoldImeis || []) {
     const imei = canonicalImei(raw) || normalizeImei(raw);

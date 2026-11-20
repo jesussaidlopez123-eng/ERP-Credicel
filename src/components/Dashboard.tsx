@@ -66,13 +66,19 @@ import {
   slimProductForTicket,
   toInventoryBranchId
 } from '../lib/imeiInventory';
-import { accessoryStockAt, addAccessoryStock, removeAccessoryStock } from '../lib/accessoryInventory';
+import {
+  accessoryStockAt,
+  addAccessoryStock,
+  removeAccessoryStock,
+  sanitizeAccessoryProduct
+} from '../lib/accessoryInventory';
 import {
   applyInventoryWrite,
   applyLiveCatalog,
   mergePendingInventoryWrites,
   pendingProductWritesFromOutboxPayload,
   pendingWritesFromUnlistedIngresos,
+  pruneAbsorbedInventoryWrites,
   sealProductWithIngresoMovements,
   snapshotInventory,
   type InventorySnapshot,
@@ -335,10 +341,22 @@ export default function Dashboard({
 
   const rememberPendingProductWrite = (incoming: Product, base?: Product | InventorySnapshot | null) => {
     if (!incoming?.id) return;
-    localPendingInventoryRef.current = [
-      ...localPendingInventoryRef.current.filter((write) => write.incoming.id !== incoming.id),
-      { incoming, base: base ? snapshotInventory(base as Product) : null }
-    ];
+    const write: PendingInventoryWrite = {
+      incoming,
+      base: base ? snapshotInventory(base as Product) : null
+    };
+    if (isEquipmentProduct(incoming)) {
+      localPendingInventoryRef.current = [
+        ...localPendingInventoryRef.current.filter((row) => row.incoming.id !== incoming.id),
+        write
+      ];
+    } else {
+      localPendingInventoryRef.current = [...localPendingInventoryRef.current, write];
+    }
+    localPendingInventoryRef.current = pruneAbsorbedInventoryWrites(
+      cloudProductsRef.current,
+      localPendingInventoryRef.current
+    );
     syncPendingInventory();
   };
 
@@ -385,6 +403,11 @@ export default function Dashboard({
       if (!byId.has(p.id)) byId.set(p.id, p);
     });
     const catalog = Array.from(byId.values());
+    const prunedLocal = pruneAbsorbedInventoryWrites(catalog, localPendingInventoryRef.current);
+    if (prunedLocal.length !== localPendingInventoryRef.current.length) {
+      localPendingInventoryRef.current = prunedLocal;
+      syncPendingInventory();
+    }
     const tickets = visibleSales([...localOnlyRef.current.sales, ...salesTicketsRef.current.slice(0, 80)]);
     const kardexWrites = pendingWritesFromUnlistedIngresos({
       cloud: catalog,
@@ -2221,7 +2244,9 @@ export default function Dashboard({
 
   const handleUpdateProduct = (updatedProd: Product) => {
     const base = productsRef.current.find((p) => p.id === updatedProd.id);
-    let next = isEquipmentProduct(updatedProd) ? sanitizeEquipmentProduct(updatedProd) : updatedProd;
+    let next = isEquipmentProduct(updatedProd)
+      ? sanitizeEquipmentProduct(updatedProd)
+      : sanitizeAccessoryProduct(updatedProd);
     if (base && isEquipmentProduct(base) && isEquipmentProduct(next)) {
       next = applyInventoryWrite(base, next, snapshotInventory(base));
       const readdedSold = collectProductImeis(next).filter((im) => {

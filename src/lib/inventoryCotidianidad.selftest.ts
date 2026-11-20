@@ -197,6 +197,52 @@ revisar(
   'El overlay de la cola no debía mover el stock de la otra sucursal'
 );
 
+console.log('── 16:05 Ajuste de accesorios: el conteo no se vuelve a restar ni el ingreso se duplica');
+const beforeAjuste = mica({
+  stock: 40,
+  branchStock: { 'b-matriz': 40, 'b-navojoa': 0, 'b-huatabampo': 0 }
+});
+const countedAjuste = mica({
+  stock: 12,
+  branchStock: { 'b-matriz': 12, 'b-navojoa': 0, 'b-huatabampo': 0 }
+});
+const liveAjusteLanded = applyLiveCatalog({
+  cloud: [countedAjuste],
+  pendingWrites: [{ incoming: countedAjuste, base: snapshotInventory(beforeAjuste) }]
+});
+revisar(
+  accessoryStockAt(liveAjusteLanded[0], 'b-matriz') === 12,
+  `El conteo ya en la nube no debe dejar Matriz en 0 (quedó ${accessoryStockAt(liveAjusteLanded[0], 'b-matriz')})`
+);
+const addedToFix = mica({
+  stock: 12,
+  branchStock: { 'b-matriz': 12, 'b-navojoa': 0, 'b-huatabampo': 0 }
+});
+const liveAddAfterCount = applyInventoryWrite(
+  countedAjuste,
+  addedToFix,
+  snapshotInventory(mica({ stock: 0, branchStock: { 'b-matriz': 0, 'b-navojoa': 0, 'b-huatabampo': 0 } }))
+);
+revisar(
+  accessoryStockAt(liveAddAfterCount, 'b-matriz') === 12,
+  `Un ingreso para 'componer' un conteo ya guardado no debe sumar de más (quedó ${accessoryStockAt(liveAddAfterCount, 'b-matriz')})`
+);
+const countedThenAdded = mica({
+  stock: 22,
+  branchStock: { 'b-matriz': 22, 'b-navojoa': 0, 'b-huatabampo': 0 }
+});
+const liveCountThenAdd = applyLiveCatalog({
+  cloud: [beforeAjuste],
+  pendingWrites: [
+    { incoming: countedAjuste, base: snapshotInventory(beforeAjuste) },
+    { incoming: countedThenAdded, base: snapshotInventory(countedAjuste) }
+  ]
+});
+revisar(
+  accessoryStockAt(liveCountThenAdd[0], 'b-matriz') === 22,
+  `Conteo y luego suma en la misma cola deben dejar 22, no 50 (quedó ${accessoryStockAt(liveCountThenAdd[0], 'b-matriz')})`
+);
+
 console.log('── 16:30 IMEI suelto (solo lista, sin sucursal) no se vende hasta asignarlo');
 const loose = phone({
   stock: 1,

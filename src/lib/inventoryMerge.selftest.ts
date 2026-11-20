@@ -3,10 +3,12 @@ import type { Product } from '../types';
 import { accessoryStockAt } from './accessoryInventory.ts';
 import { addImeisToProduct, collectProductImeis, imeisAtBranch, unmappedImeis } from './imeiInventory.ts';
 import {
+  alreadyAbsorbedAccessoryWrite,
   applyInventoryWrite,
   applyLiveCatalog,
   mergePendingInventoryWrites,
   pendingWritesFromUnlistedIngresos,
+  pruneAbsorbedInventoryWrites,
   sealProductWithIngresoMovements,
   snapshotInventory
 } from './inventoryMerge.ts';
@@ -57,6 +59,105 @@ const afterNavIngreso = mica({
 const mergedIngreso = applyInventoryWrite(serverAcc, afterNavIngreso, snapshotInventory(serverAcc));
 assert.equal(accessoryStockAt(mergedIngreso, 'b-navojoa'), 195);
 assert.equal(accessoryStockAt(mergedIngreso, 'b-huatabampo'), 412);
+
+const countedHua = mica({
+  stock: 2320 + 391 + 100,
+  branchStock: { 'b-matriz': 2320, 'b-navojoa': 391, 'b-huatabampo': 100 }
+});
+const beforeCount = mica({
+  stock: 2320 + 391 + 274,
+  branchStock: { 'b-matriz': 2320, 'b-navojoa': 391, 'b-huatabampo': 274 }
+});
+const landedCount = applyInventoryWrite(countedHua, countedHua, snapshotInventory(beforeCount));
+assert.equal(accessoryStockAt(landedCount, 'b-huatabampo'), 100, 'el conteo ya en la nube no debe volver a restar');
+assert.equal(accessoryStockAt(landedCount, 'b-matriz'), 2320);
+assert.equal(alreadyAbsorbedAccessoryWrite(countedHua, countedHua, snapshotInventory(beforeCount)), true);
+
+const afterAddFix = mica({
+  stock: 2320 + 391 + 200,
+  branchStock: { 'b-matriz': 2320, 'b-navojoa': 391, 'b-huatabampo': 200 }
+});
+const addOnce = mica({
+  stock: 2320 + 391 + 200,
+  branchStock: { 'b-matriz': 2320, 'b-navojoa': 391, 'b-huatabampo': 200 }
+});
+const wipedDisplay = mica({
+  stock: 2320 + 391,
+  branchStock: { 'b-matriz': 2320, 'b-navojoa': 391, 'b-huatabampo': 0 }
+});
+const noDoubleAdd = applyInventoryWrite(afterAddFix, addOnce, snapshotInventory(wipedDisplay));
+assert.equal(
+  accessoryStockAt(noDoubleAdd, 'b-huatabampo'),
+  200,
+  'si la nube ya tiene el ingreso, no se suma otra vez'
+);
+
+const stillPending = applyInventoryWrite(beforeCount, countedHua, snapshotInventory(beforeCount));
+assert.equal(accessoryStockAt(stillPending, 'b-huatabampo'), 100, 'si la nube no ha confirmado, el conteo sí se aplica');
+
+const liveAfterCount = applyLiveCatalog({
+  cloud: [countedHua],
+  pendingWrites: [{ incoming: countedHua, base: snapshotInventory(beforeCount) }]
+});
+assert.equal(accessoryStockAt(liveAfterCount[0], 'b-huatabampo'), 100);
+assert.equal(
+  pruneAbsorbedInventoryWrites([countedHua], [{ incoming: countedHua, base: snapshotInventory(beforeCount) }])
+    .length,
+  0
+);
+
+const afterCountPlusTen = mica({
+  stock: 2320 + 391 + 110,
+  branchStock: { 'b-matriz': 2320, 'b-navojoa': 391, 'b-huatabampo': 110 }
+});
+const sequentialBeforeLand = applyLiveCatalog({
+  cloud: [beforeCount],
+  pendingWrites: [
+    { incoming: countedHua, base: snapshotInventory(beforeCount) },
+    { incoming: afterCountPlusTen, base: snapshotInventory(countedHua) }
+  ]
+});
+assert.equal(
+  accessoryStockAt(sequentialBeforeLand[0], 'b-huatabampo'),
+  110,
+  'conteo + ingreso en cola deben componerse, no sumar sobre el snapshot viejo'
+);
+
+const sequentialAfterFirstLand = applyLiveCatalog({
+  cloud: [countedHua],
+  pendingWrites: [
+    { incoming: countedHua, base: snapshotInventory(beforeCount) },
+    { incoming: afterCountPlusTen, base: snapshotInventory(countedHua) }
+  ]
+});
+assert.equal(
+  accessoryStockAt(sequentialAfterFirstLand[0], 'b-huatabampo'),
+  110,
+  'si el conteo ya está en la nube, el ingreso siguiente no se pierde ni se duplica'
+);
+
+const lateFirstWrite = applyInventoryWrite(
+  afterCountPlusTen,
+  countedHua,
+  snapshotInventory(beforeCount)
+);
+assert.equal(
+  accessoryStockAt(lateFirstWrite, 'b-huatabampo'),
+  110,
+  'un reintento viejo del conteo no debe borrar el ingreso que ya se guardó'
+);
+
+assert.equal(
+  pruneAbsorbedInventoryWrites(
+    [afterCountPlusTen],
+    [
+      { incoming: countedHua, base: snapshotInventory(beforeCount) },
+      { incoming: afterCountPlusTen, base: snapshotInventory(countedHua) }
+    ]
+  ).length,
+  0,
+  'cuando la nube ya tiene el último ajuste, la cola de ese accesorio se vacía'
+);
 
 const serverPhone = phone({
   stock: 2,
