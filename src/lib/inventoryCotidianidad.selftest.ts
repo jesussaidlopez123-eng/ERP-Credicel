@@ -243,6 +243,67 @@ revisar(
   `Conteo y luego suma en la misma cola deben dejar 22, no 50 (quedó ${accessoryStockAt(liveCountThenAdd[0], 'b-matriz')})`
 );
 
+console.log('── 16:20 Traspaso de un IMEI y venta de otro del mismo modelo no se pisan');
+const duo = phone({
+  id: 'prod-duo',
+  stock: 2,
+  imeiList: ['111111111111111', '222222222222222'],
+  branchImeiMap: {
+    'b-navojoa': ['111111111111111', '222222222222222'],
+    'b-huatabampo': [],
+    'b-matriz': []
+  }
+});
+const duoTraspaso = phone({
+  id: 'prod-duo',
+  stock: 2,
+  imeiList: ['111111111111111', '222222222222222'],
+  branchImeiMap: {
+    'b-navojoa': ['222222222222222'],
+    'b-huatabampo': ['111111111111111'],
+    'b-matriz': []
+  }
+});
+const duoVenta = phone({
+  id: 'prod-duo',
+  stock: 1,
+  imeiList: ['111111111111111'],
+  branchImeiMap: {
+    'b-navojoa': [],
+    'b-huatabampo': ['111111111111111'],
+    'b-matriz': []
+  }
+});
+const liveDuo = applyLiveCatalog({
+  cloud: [duo],
+  pendingWrites: [
+    { incoming: duoTraspaso, base: snapshotInventory(duo) },
+    { incoming: duoVenta, base: snapshotInventory(duoTraspaso) }
+  ]
+});
+revisar(
+  imeisAtBranch(liveDuo[0], 'b-huatabampo').includes('111111111111111'),
+  'El traspaso del primer IMEI no debe perderse al vender el segundo'
+);
+revisar(
+  !imeisAtBranch(liveDuo[0], 'b-navojoa').includes('222222222222222') &&
+    !collectProductImeis(liveDuo[0]).includes('222222222222222'),
+  'La venta del segundo IMEI debe bajarse del anaquel'
+);
+const lateTraspaso = applyInventoryWrite(
+  duoVenta,
+  duoTraspaso,
+  snapshotInventory(duo)
+);
+revisar(
+  imeisAtBranch(lateTraspaso, 'b-huatabampo').includes('111111111111111'),
+  'Un reintento del traspaso no debe regresar el IMEI vendido'
+);
+revisar(
+  !collectProductImeis(lateTraspaso).includes('222222222222222'),
+  'Un reintento del traspaso no debe resucitar el IMEI ya vendido'
+);
+
 console.log('── 16:30 IMEI suelto (solo lista, sin sucursal) no se vende hasta asignarlo');
 const loose = phone({
   stock: 1,

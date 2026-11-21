@@ -90,6 +90,33 @@ function accessoryStocksMatch(a: Product, b: Product): boolean {
   return accessoryStockDistance(visibleAccessoryStock(a), visibleAccessoryStock(b)) === 0;
 }
 
+function equipmentImeiSignature(product: Product): string {
+  const map = canonicalBranchImeiMap(product);
+  const parts = INVENTORY_BRANCH_IDS.map((branch) => {
+    const imeis = (map[branch] || [])
+      .map((im) => canonicalImei(im) || normalizeImei(im))
+      .filter(Boolean)
+      .sort();
+    return `${branch}:${imeis.join(',')}`;
+  });
+  const orphans = unmappedImeis(product)
+    .map((im) => canonicalImei(im) || normalizeImei(im))
+    .filter(Boolean)
+    .sort();
+  return `${parts.join('|')}|*:${orphans.join(',')}`;
+}
+
+function equipmentStocksMatch(a: Product, b: Product): boolean {
+  return equipmentImeiSignature(a) === equipmentImeiSignature(b);
+}
+
+function inventoryWriteMatchesServer(server: Product, incoming: Product): boolean {
+  if (isEquipmentProduct(server) || isEquipmentProduct(incoming)) {
+    return equipmentStocksMatch(server, incoming);
+  }
+  return accessoryStocksMatch(server, incoming);
+}
+
 /**
  * Si la nube ya trae el ajuste/ingreso/venta, volver a restar el delta
  * deja el anaquel en 0; volver a sumarlo lo duplica.
@@ -113,6 +140,51 @@ export function alreadyAbsorbedAccessoryWrite(
   return accessoryStockDistance(trial, incomingVis) > accessoryStockDistance(serverVis, incomingVis);
 }
 
+/** El IMEI ya está como lo dejó este guardado (o un cambio posterior lo movió). */
+export function alreadyAbsorbedEquipmentWrite(
+  server: Product,
+  incoming: Product,
+  base?: InventorySnapshot | null
+): boolean {
+  if (equipmentStocksMatch(server, incoming)) return true;
+  if (!base) return false;
+  const baseProd = asProductForStock(incoming, base);
+  if (equipmentStocksMatch(server, baseProd)) return false;
+  const serverLoc = locationsFromMap(canonicalBranchImeiMap(server));
+  const incomingLoc = locationsFromMap(canonicalBranchImeiMap(incoming));
+  const baseLoc = locationsFromMap(canonicalBranchImeiMap(baseProd));
+  const incomingAll = foldImeis(
+    collectProductImeis(incoming).map((im) => canonicalImei(im) || normalizeImei(im)).filter(Boolean)
+  );
+  for (const imei of incomingAll) {
+    const onBase = locationOf(baseLoc, imei);
+    const onIncoming = locationOf(incomingLoc, imei);
+    const onServer = locationOf(serverLoc, imei);
+    if (onBase && onIncoming && onBase !== onIncoming) {
+      // Traspaso pendiente: solo falta si la nube sigue en el origen.
+      if (onServer === onBase) return false;
+      continue;
+    }
+    if (!onBase && onIncoming) {
+      // Alta pendiente: falta si la nube aún no lo tiene.
+      if (!onServer) return false;
+      continue;
+    }
+    if (onBase && !onIncoming) {
+      // Baja pendiente: falta si la nube todavía lo tiene.
+      if (onServer) return false;
+    }
+  }
+  const baseAll = foldImeis(
+    collectProductImeis(baseProd).map((im) => canonicalImei(im) || normalizeImei(im)).filter(Boolean)
+  );
+  for (const imei of baseAll) {
+    if (listHasImei(incomingAll, imei)) continue;
+    if (locationOf(serverLoc, imei)) return false;
+  }
+  return true;
+}
+
 export function pruneAbsorbedInventoryWrites(
   cloud: Product[],
   writes: PendingInventoryWrite[]
@@ -123,16 +195,14 @@ export function pruneAbsorbedInventoryWrites(
   writes.forEach((write, index) => {
     const incoming = write.incoming;
     if (!incoming?.id) return;
-    if (isEquipmentProduct(incoming)) return;
     const server = byId.get(incoming.id);
-    if (server && accessoryStocksMatch(server, incoming)) {
+    if (server && inventoryWriteMatchesServer(server, incoming)) {
       lastLandedIndex.set(incoming.id, index);
     }
   });
   return writes.filter((write, index) => {
     const incoming = write.incoming;
     if (!incoming?.id) return true;
-    if (isEquipmentProduct(incoming)) return true;
     const landedAt = lastLandedIndex.get(incoming.id);
     return landedAt === undefined || index > landedAt;
   });
@@ -282,8 +352,10 @@ function applyEquipmentWrite(server: Product, incoming: Product, base?: Inventor
       const onIncoming = locationOf(incomingLoc, imei);
       const onBase = locationOf(baseLoc, imei);
       if (onBase && onIncoming && onBase !== onIncoming) {
-        // Traspaso de este cliente: solo si la nube todavía tiene el IMEI.
-        if (onServer) place(imei, onIncoming);
+        // Traspaso de este cliente: solo si la nube sigue en el origen.
+        // Si ya está en destino o lo movió un cambio posterior, no se regresa.
+        if (onServer === onBase) place(imei, onIncoming);
+        else if (onServer) place(imei, onServer);
         continue;
       }
       if (onServer) place(imei, onServer);
@@ -353,6 +425,18 @@ export function applyInventoryWrite(
     return isEquipmentProduct(incoming) ? sealEquipmentWrite(incoming) : sanitizeAccessoryProduct(incoming);
   }
   if (isEquipmentProduct(incoming) || isEquipmentProduct(server)) {
+    if (alreadyAbsorbedEquipmentWrite(server, incoming, base)) {
+      const keep = sanitizeEquipmentProduct(server);
+      return sanitizeEquipmentProduct({
+        ...server,
+        ...incoming,
+        branchImeiMap: keep.branchImeiMap,
+        imeiList: keep.imeiList,
+        imeis: keep.imeis,
+        imei: keep.imei,
+        stock: keep.stock
+      });
+    }
     return applyEquipmentWrite(server, incoming, base);
   }
   return applyAccessoryWrite(server, incoming, base);
@@ -363,7 +447,7 @@ export type PendingInventoryWrite = {
   base?: InventorySnapshot | null;
 };
 
-function foldAccessoryWrites(server: Product | undefined, writes: PendingInventoryWrite[]): Product {
+function foldPendingWrites(server: Product | undefined, writes: PendingInventoryWrite[]): Product {
   const first = writes[0]?.incoming;
   if (!first) return server as Product;
   if (!server) {
@@ -373,16 +457,9 @@ function foldAccessoryWrites(server: Product | undefined, writes: PendingInvento
     }
     return state;
   }
-  if (isEquipmentProduct(first) || isEquipmentProduct(server)) {
-    let state = server;
-    for (const write of writes) {
-      state = applyInventoryWrite(state, write.incoming, write.base);
-    }
-    return state;
-  }
   let start = 0;
   writes.forEach((write, index) => {
-    if (accessoryStocksMatch(server, write.incoming)) start = index + 1;
+    if (inventoryWriteMatchesServer(server, write.incoming)) start = index + 1;
   });
   let state = server;
   for (const write of writes.slice(start)) {
@@ -408,7 +485,7 @@ export function applyPendingInventoryWrites(
     grouped.set(incoming.id, list);
   }
   for (const [id, productWrites] of grouped) {
-    const merged = foldAccessoryWrites(byId.get(id), productWrites);
+    const merged = foldPendingWrites(byId.get(id), productWrites);
     if (!byId.has(id)) order.push(id);
     byId.set(id, merged);
   }
@@ -420,13 +497,9 @@ export function mergePendingInventoryWrites(
   fromOutbox: PendingInventoryWrite[],
   local: PendingInventoryWrite[]
 ): PendingInventoryWrite[] {
-  const localIds = new Set(
-    local.map((write) => write?.incoming?.id).filter((id): id is string => Boolean(id))
-  );
-  const extras = fromOutbox.filter(
-    (write) => write?.incoming?.id && !localIds.has(write.incoming.id)
-  );
-  return [...extras, ...local];
+  // Se conservan ambas: un traspaso viejo solo en la cola no debe perderse
+  // porque este equipo ya encoló una venta del mismo modelo.
+  return [...fromOutbox, ...local];
 }
 
 export function pendingProductWritesFromOutboxPayload(payload: unknown): PendingInventoryWrite[] {

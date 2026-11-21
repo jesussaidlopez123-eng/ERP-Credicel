@@ -345,14 +345,9 @@ export default function Dashboard({
       incoming,
       base: base ? snapshotInventory(base as Product) : null
     };
-    if (isEquipmentProduct(incoming)) {
-      localPendingInventoryRef.current = [
-        ...localPendingInventoryRef.current.filter((row) => row.incoming.id !== incoming.id),
-        write
-      ];
-    } else {
-      localPendingInventoryRef.current = [...localPendingInventoryRef.current, write];
-    }
+    // Accesorios y equipos: se encadenan. Si se reemplaza el último, un traspaso
+    // seguido de una venta del mismo modelo pierde el movimiento anterior.
+    localPendingInventoryRef.current = [...localPendingInventoryRef.current, write];
     localPendingInventoryRef.current = pruneAbsorbedInventoryWrites(
       cloudProductsRef.current,
       localPendingInventoryRef.current
@@ -2270,7 +2265,7 @@ export default function Dashboard({
       if (qty <= 0) return;
       const code = (item.code || '').trim().toUpperCase();
       const name = (item.productName || '').trim().toLowerCase();
-      const prod = products.find((p) => {
+      const prod = productsRef.current.find((p) => {
         if (code && (p.code || '').trim().toUpperCase() === code) return true;
         return name && (p.name || '').trim().toLowerCase() === name;
       });

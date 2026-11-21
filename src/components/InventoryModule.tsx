@@ -1044,8 +1044,7 @@ function InventoryModule({
     }
 
     // Si es un equipo celular, abrir el modal de selección de IMEIs para el traspaso
-    const isEquipment = prod.inventoryType === 'equipo' || prod.category === 'equipo_credito';
-    if (isEquipment) {
+    if (isEquipmentProduct(prod)) {
       setPendingTransferData({
         product: prod,
         fromBranchId,
@@ -1059,8 +1058,6 @@ function InventoryModule({
       return;
     }
 
-    const updated = moveAccessoryStock(prod, originId, destId, qty);
-
     const fromName = ALL_BRANCHES.find(b => b.id === originId)?.name || originId;
     const toName = ALL_BRANCHES.find(b => b.id === destId)?.name || destId;
 
@@ -1069,13 +1066,20 @@ function InventoryModule({
       `Traspaso: ${prod.name}`,
       `De ${fromName} ➔ ${toName} (${qty} pza(s))`,
       () => {
+        const live = products.find((p) => p.id === prod.id) || prod;
+        const available = getBranchStock(live, originId);
+        if (qty > available) {
+          alert(`No hay suficiente inventario en ${fromName}. Disponibles: ${available}`);
+          return;
+        }
+        const updated = moveAccessoryStock(live, originId, destId, qty);
         onRecordMovement?.({
           type: 'traspaso',
-          productId: prod.id,
-          productCode: prod.code,
-          productName: prod.name,
-          category: prod.category,
-          inventoryType: prod.inventoryType || 'accesorio',
+          productId: live.id,
+          productCode: live.code,
+          productName: live.name,
+          category: live.category,
+          inventoryType: live.inventoryType || 'accesorio',
           quantity: qty,
           sourceBranchId: originId,
           sourceBranchName: fromName,
@@ -1104,8 +1108,6 @@ function InventoryModule({
       return;
     }
 
-    const updated = moveImeisOnProduct(product, fromBranchId, toBranchId, selectedTransferImeis);
-
     const fromName = ALL_BRANCHES.find(b => b.id === fromBranchId)?.name || fromBranchId;
     const toName = ALL_BRANCHES.find(b => b.id === toBranchId)?.name || toBranchId;
 
@@ -1114,12 +1116,23 @@ function InventoryModule({
       `Traspaso de Equipos con IMEI: ${product.name}`,
       `De ${fromName} ➔ ${toName} (${qty} IMEI(s))`,
       () => {
+        const live = products.find((p) => p.id === product.id) || product;
+        const missing = selectedTransferImeis.filter(
+          (im) => !listHasImei(collectProductImeis(live), im)
+        );
+        if (missing.length > 0) {
+          alert(
+            `Esos IMEI ya no están en el anaquel (se vendieron o movieron): ${missing.slice(0, 3).join(', ')}${missing.length > 3 ? '…' : ''}`
+          );
+          return;
+        }
+        const updated = moveImeisOnProduct(live, fromBranchId, toBranchId, selectedTransferImeis);
         onRecordMovement?.({
           type: 'traspaso',
-          productId: product.id,
-          productCode: product.code,
-          productName: product.name,
-          category: product.category,
+          productId: live.id,
+          productCode: live.code,
+          productName: live.name,
+          category: live.category,
           inventoryType: 'equipo',
           quantity: qty,
           sourceBranchId: fromBranchId,
@@ -1183,14 +1196,12 @@ function InventoryModule({
     const destBranch = toInventoryBranchId(ajustarBranchId);
     const currentQtyInBranch = getBranchStock(prod, destBranch);
 
-    const isEquipment = prod.inventoryType === 'equipo' || prod.category === 'equipo_credito';
-
-    if (isEquipment && ajustarAction === 'conteo') {
+    if (isEquipmentProduct(prod) && ajustarAction === 'conteo') {
       alert('En equipos el conteo se hace con IMEI: use merma o sume equipos nuevos, no un número suelto.');
       return;
     }
 
-    if (isEquipment) {
+    if (isEquipmentProduct(prod)) {
       if (ajustarAction === 'merma') {
         if (qty > currentQtyInBranch) {
           const branchName = ALL_BRANCHES.find(b => b.id === ajustarBranchId)?.name;
@@ -1236,19 +1247,6 @@ function InventoryModule({
       return;
     }
 
-    const updated =
-      ajustarAction === 'merma'
-        ? removeAccessoryStock(prod, destBranch, qty)
-        : ajustarAction === 'conteo'
-          ? setAccessoryStock(prod, destBranch, qty)
-          : addAccessoryStock(prod, destBranch, qty);
-    const delta =
-      ajustarAction === 'merma' ? -qty : ajustarAction === 'conteo' ? qty - currentQtyInBranch : qty;
-    if (ajustarAction === 'conteo' && delta === 0) {
-      alert(`En ${ALL_BRANCHES.find((b) => b.id === destBranch)?.name} ya hay ${qty} pza(s). No hay nada que ajustar.`);
-      return;
-    }
-
     const actionText =
       ajustarAction === 'merma'
         ? 'Baja por Merma'
@@ -1256,9 +1254,15 @@ function InventoryModule({
           ? 'Conteo físico'
           : 'Incremento de Stock';
     const branchName = ALL_BRANCHES.find(b => b.id === destBranch)?.name || destBranch;
+    const previewDelta =
+      ajustarAction === 'merma' ? -qty : ajustarAction === 'conteo' ? qty - currentQtyInBranch : qty;
+    if (ajustarAction === 'conteo' && previewDelta === 0) {
+      alert(`En ${branchName} ya hay ${qty} pza(s). No hay nada que ajustar.`);
+      return;
+    }
     const qtyLabel =
       ajustarAction === 'conteo'
-        ? `Dejar en ${qty} (hoy ${currentQtyInBranch}, ${delta > 0 ? '+' : ''}${delta})`
+        ? `Dejar en ${qty} (hoy ${currentQtyInBranch}, ${previewDelta > 0 ? '+' : ''}${previewDelta})`
         : `${qty} pza(s)`;
 
     promptSecurityAuth(
@@ -1266,13 +1270,31 @@ function InventoryModule({
       `Ajuste (${actionText}): ${prod.name}`,
       `Sucursal: ${branchName} | ${qtyLabel} | Motivo: ${ajustarReason}`,
       () => {
+        const live = products.find((p) => p.id === prod.id) || prod;
+        const liveQty = getBranchStock(live, destBranch);
+        if (ajustarAction === 'merma' && qty > liveQty) {
+          alert(`No puedes restar más de las ${liveQty} piezas disponibles en ${branchName}.`);
+          return;
+        }
+        const updated =
+          ajustarAction === 'merma'
+            ? removeAccessoryStock(live, destBranch, qty)
+            : ajustarAction === 'conteo'
+              ? setAccessoryStock(live, destBranch, qty)
+              : addAccessoryStock(live, destBranch, qty);
+        const delta =
+          ajustarAction === 'merma' ? -qty : ajustarAction === 'conteo' ? qty - liveQty : qty;
+        if (ajustarAction === 'conteo' && delta === 0) {
+          alert(`En ${branchName} ya hay ${qty} pza(s). No hay nada que ajustar.`);
+          return;
+        }
         onRecordMovement?.({
           type: 'ajuste',
-          productId: prod.id,
-          productCode: prod.code,
-          productName: prod.name,
-          category: prod.category,
-          inventoryType: prod.inventoryType || 'accesorio',
+          productId: live.id,
+          productCode: live.code,
+          productName: live.name,
+          category: live.category,
+          inventoryType: live.inventoryType || 'accesorio',
           quantity: delta,
           targetBranchId: destBranch,
           targetBranchName: branchName,
@@ -1281,7 +1303,7 @@ function InventoryModule({
           reason: ajustarReason,
           details:
             ajustarAction === 'conteo'
-              ? `Ajuste (Conteo físico): ${branchName} de ${currentQtyInBranch} a ${qty} pza(s) (${delta > 0 ? '+' : ''}${delta}). Motivo: ${ajustarReason}`
+              ? `Ajuste (Conteo físico): ${branchName} de ${liveQty} a ${qty} pza(s) (${delta > 0 ? '+' : ''}${delta}). Motivo: ${ajustarReason}`
               : `Ajuste (${actionText}): ${delta > 0 ? '+' : ''}${delta} pza(s) en ${branchName}. Motivo: ${ajustarReason}`
         });
 
@@ -1303,8 +1325,6 @@ function InventoryModule({
       return;
     }
 
-    const updated = removeImeisFromProduct(product, selectedAjustarImeis);
-
     const branchName = ALL_BRANCHES.find(b => b.id === branchId)?.name || branchId;
 
     promptSecurityAuth(
@@ -1312,12 +1332,23 @@ function InventoryModule({
       `Baja de IMEIs por Merma: ${product.name}`,
       `Sucursal: ${branchName} | ${qty} IMEI(s) a eliminar del inventario`,
       () => {
+        const live = products.find((p) => p.id === product.id) || product;
+        const missing = selectedAjustarImeis.filter(
+          (im) => !listHasImei(collectProductImeis(live), im)
+        );
+        if (missing.length > 0) {
+          alert(
+            `Esos IMEI ya no están en el anaquel (se vendieron o movieron): ${missing.slice(0, 3).join(', ')}${missing.length > 3 ? '…' : ''}`
+          );
+          return;
+        }
+        const updated = removeImeisFromProduct(live, selectedAjustarImeis);
         onRecordMovement?.({
           type: 'ajuste',
-          productId: product.id,
-          productCode: product.code,
-          productName: product.name,
-          category: product.category,
+          productId: live.id,
+          productCode: live.code,
+          productName: live.name,
+          category: live.category,
           inventoryType: 'equipo',
           quantity: -qty,
           targetBranchId: branchId,

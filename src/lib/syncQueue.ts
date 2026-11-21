@@ -314,10 +314,11 @@ export function catalogProductGroupKey(productId: string): string {
 
 export async function commitProduct(product: Product, base?: Product | InventorySnapshot | null): Promise<void> {
   const inventoryBase = base ? snapshotInventory(base as Product) : undefined;
+  // Id único por mutación: un id fijo `product-${id}` pisaba el traspaso
+  // anterior cuando venía una venta/ajuste del mismo modelo.
   await enqueue({
     kind: 'docWrite',
     groupKey: catalogProductGroupKey(product.id),
-    id: `product-${product.id}`,
     label: `Inventario ${product.name || product.id}`,
     payload: {
       writes: [

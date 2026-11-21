@@ -4,6 +4,7 @@ import { accessoryStockAt } from './accessoryInventory.ts';
 import { addImeisToProduct, collectProductImeis, imeisAtBranch, unmappedImeis } from './imeiInventory.ts';
 import {
   alreadyAbsorbedAccessoryWrite,
+  alreadyAbsorbedEquipmentWrite,
   applyInventoryWrite,
   applyLiveCatalog,
   mergePendingInventoryWrites,
@@ -12,6 +13,7 @@ import {
   sealProductWithIngresoMovements,
   snapshotInventory
 } from './inventoryMerge.ts';
+import { moveImeisOnProduct, removeImeisFromProduct } from './imeiInventory.ts';
 
 const mica = (over: Partial<Product> = {}): Product => ({
   id: 'prod-mica',
@@ -453,8 +455,80 @@ const mergedPending = mergePendingInventoryWrites(
   [{ incoming: emptyServerPhone, base: null }],
   [{ incoming: ingresoMatriz, base: snapshotInventory(emptyServerPhone) }]
 );
-assert.equal(mergedPending.length, 1);
-assert.deepEqual(collectProductImeis(mergedPending[0].incoming), ['351577551904545']);
+assert.equal(mergedPending.length, 2);
+assert.deepEqual(collectProductImeis(mergedPending[1].incoming), ['351577551904545']);
+
+const bothPhonesForChain = phone({
+  stock: 2,
+  imeiList: ['AAA', 'BBB'],
+  branchImeiMap: { 'b-navojoa': ['AAA', 'BBB'], 'b-huatabampo': [], 'b-matriz': [] }
+});
+const afterTransferA = moveImeisOnProduct(bothPhonesForChain, 'b-navojoa', 'b-huatabampo', ['AAA']);
+const afterSaleB = removeImeisFromProduct(afterTransferA, ['BBB']);
+const liveTransferThenSale = applyLiveCatalog({
+  cloud: [bothPhonesForChain],
+  pendingWrites: [
+    { incoming: afterTransferA, base: snapshotInventory(bothPhonesForChain) },
+    { incoming: afterSaleB, base: snapshotInventory(afterTransferA) }
+  ]
+});
+assert.deepEqual(
+  imeisAtBranch(liveTransferThenSale[0], 'b-huatabampo'),
+  ['AAA'],
+  'traspaso de A + venta de B del mismo modelo deben coexistir en la cola'
+);
+assert.deepEqual(imeisAtBranch(liveTransferThenSale[0], 'b-navojoa'), []);
+
+const cloudAfterTransfer = afterTransferA;
+const liveSaleAfterTransferLanded = applyLiveCatalog({
+  cloud: [cloudAfterTransfer],
+  pendingWrites: [
+    { incoming: afterTransferA, base: snapshotInventory(bothPhonesForChain) },
+    { incoming: afterSaleB, base: snapshotInventory(afterTransferA) }
+  ]
+});
+assert.deepEqual(imeisAtBranch(liveSaleAfterTransferLanded[0], 'b-huatabampo'), ['AAA']);
+assert.deepEqual(imeisAtBranch(liveSaleAfterTransferLanded[0], 'b-navojoa'), []);
+assert.equal(
+  pruneAbsorbedInventoryWrites(
+    [cloudAfterTransfer],
+    [
+      { incoming: afterTransferA, base: snapshotInventory(bothPhonesForChain) },
+      { incoming: afterSaleB, base: snapshotInventory(afterTransferA) }
+    ]
+  ).length,
+  1,
+  'si el traspaso ya está en la nube, solo queda la venta pendiente'
+);
+
+const afterSecondTransfer = moveImeisOnProduct(afterTransferA, 'b-huatabampo', 'b-matriz', ['AAA']);
+const lateFirstTransfer = applyInventoryWrite(
+  afterSecondTransfer,
+  afterTransferA,
+  snapshotInventory(bothPhonesForChain)
+);
+assert.deepEqual(
+  imeisAtBranch(lateFirstTransfer, 'b-matriz'),
+  ['AAA'],
+  'un reintento viejo del traspaso no debe regresar el IMEI desde Matriz a Huatabampo'
+);
+assert.equal(
+  alreadyAbsorbedEquipmentWrite(
+    afterSecondTransfer,
+    afterTransferA,
+    snapshotInventory(bothPhonesForChain)
+  ),
+  true
+);
+assert.equal(
+  alreadyAbsorbedEquipmentWrite(
+    bothPhonesForChain,
+    afterTransferA,
+    snapshotInventory(bothPhonesForChain)
+  ),
+  false,
+  'si la nube sigue en origen, el traspaso aún no está absorbido'
+);
 
 const a08HuaOnly = phone({
   id: 'prod-a08',
