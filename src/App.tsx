@@ -15,6 +15,7 @@ import {
   operatorsNeedPersist,
   visibleOperators
 } from './lib/operatorsSync';
+import { applyInventoryDelegations } from './lib/operatorInventoryDelegation';
 
 const Dashboard = lazy(() => import('./components/Dashboard'));
 const SESSION_STORAGE_KEY = 'erp_auth_session_v1';
@@ -91,16 +92,17 @@ export default function App() {
         Array.isArray(firestoreOps) ? firestoreOps : [],
         session
       );
+      const { operators: delegated, changed: delegatedChanges } = applyInventoryDelegations(merged);
 
-      if (operatorsNeedPersist(local, merged)) {
-        operatorsRef.current = merged;
-        setOperators(merged);
-        saveStoredOperators(merged);
+      if (operatorsNeedPersist(local, delegated)) {
+        operatorsRef.current = delegated;
+        setOperators(delegated);
+        saveStoredOperators(delegated);
       }
 
       const current = currentOperatorRef.current;
       if (current) {
-        const matched = merged.find((o) => o.id === current.id);
+        const matched = delegated.find((o) => o.id === current.id);
         if (matched && !matched.removedAt && operatorsNeedPersist([current], [matched])) {
           persistSession(
             matched,
@@ -112,9 +114,20 @@ export default function App() {
       for (const op of missingInCloud) {
         if (restoredOperatorIdsRef.current.has(op.id)) continue;
         restoredOperatorIdsRef.current.add(op.id);
-        saveOperatorToFirestore(op).catch((err) => {
+        const withModules = delegated.find((row) => row.id === op.id) || op;
+        saveOperatorToFirestore(withModules).catch((err) => {
           restoredOperatorIdsRef.current.delete(op.id);
           console.error(`[Firestore] No se pudo restaurar el usuario ${op.username}:`, err);
+        });
+      }
+
+      for (const op of delegatedChanges) {
+        if (missingInCloud.some((row) => row.id === op.id)) continue;
+        if (restoredOperatorIdsRef.current.has(`deleg-${op.id}`)) continue;
+        restoredOperatorIdsRef.current.add(`deleg-${op.id}`);
+        saveOperatorToFirestore(op).catch((err) => {
+          restoredOperatorIdsRef.current.delete(`deleg-${op.id}`);
+          console.error(`[Firestore] No se pudo delegar inventario a ${op.username}:`, err);
         });
       }
     });
@@ -167,7 +180,9 @@ export default function App() {
   }, []);
 
   const handleUpdateOperators = async (newOperators: Operator[]) => {
-    const sanitized = (newOperators || []).map((op) => stripOperatorSecrets(op));
+    const sanitized = applyInventoryDelegations(
+      (newOperators || []).map((op) => stripOperatorSecrets(op))
+    ).operators;
     // Detect removed operators by comparing old and new operator IDs
     const newIds = new Set(sanitized.map((o) => o.id));
     const deletedOperators = operators.filter((o) => !newIds.has(o.id));

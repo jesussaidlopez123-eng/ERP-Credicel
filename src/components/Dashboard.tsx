@@ -7,6 +7,10 @@ import { INITIAL_REPAIR_PRICES } from '../data/initialRepairPrices';
 import { INITIAL_OPERATORS } from '../data/initialOperators';
 import { ALL_BRANCHES, COMMERCIAL_BRANCHES, getBranchDisplayName, hasCashTill, normalizeBranchId } from '../data/initialBranches';
 import { canOpenModule, defaultModuleForOperator, normalizeRole } from '../lib/roles';
+import {
+  buildInventoryControlNotice,
+  shouldAlertAdminsForInventoryMovement
+} from '../lib/inventoryAudit';
 import { Bell, CalendarDays, Menu, Megaphone } from 'lucide-react';
 import {
   subscribeToProducts,
@@ -1331,6 +1335,19 @@ export default function Dashboard({
       console.error('Error saving inventory movement to Firestore:', err)
     );
     announceMerchandiseArrival(newMovement);
+
+    if (shouldAlertAdminsForInventoryMovement(newMovement, currentOperator)) {
+      const notice = buildInventoryControlNotice({
+        movement: newMovement,
+        operator: currentOperator,
+        branchId: currentBranch?.id || 'all'
+      });
+      notificationsRef.current = [notice, ...notificationsRef.current.filter((n) => n.id !== notice.id)];
+      setNotifications((prev) => [notice, ...prev.filter((n) => n.id !== notice.id)]);
+      saveNotificationToFirestore(notice).catch((err) =>
+        console.error('Error avisando control de inventario:', err)
+      );
+    }
   };
 
   const announceMerchandiseArrival = (movement: InventoryMovement) => {

@@ -464,6 +464,14 @@ export interface InventoryMovement {
   newPrice?: number;
   oldCostPrice?: number;
   newCostPrice?: number;
+  /** Quién tecleó la contraseña para autorizar traspaso/ajuste. */
+  authorizedByName?: string;
+  authorizedByUsername?: string;
+  authorizedById?: string;
+  authorizedAt?: string;
+  authorizationKind?: 'password';
+  deviceId?: string;
+  deviceLabel?: string;
 }
 
 export interface CredicelDashCheckItem {

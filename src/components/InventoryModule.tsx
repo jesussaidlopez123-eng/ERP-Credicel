@@ -1,4 +1,4 @@
-import React, { useState, useMemo, lazy } from 'react';
+import React, { useState, useMemo, useRef, lazy } from 'react';
 import { 
   Plus, 
   Search, 
@@ -67,6 +67,12 @@ import ProductSearchSelect from './ProductSearchSelect';
 import InventoryIngresoConfirm, { type IngresoConfirmLine } from './InventoryIngresoConfirm';
 import { useDebouncedValue } from '../hooks/useDebouncedValue';
 import { authorizeWithOperatorPassword } from '../lib/inventoryAuth';
+import { canManageInventoryCatalog } from '../lib/inventoryAccess';
+import {
+  buildInventoryAuthStamp,
+  stampInventoryMovementAuth,
+  type InventoryAuthStamp
+} from '../lib/inventoryAudit';
 import { normalizeRole } from '../lib/roles';
 
 const InventoryMovementsModal = lazy(() =>
@@ -247,6 +253,14 @@ function InventoryModule({
     description: string;
     execute: () => void;
   } | null>(null);
+  const inventoryAuthStampRef = useRef<InventoryAuthStamp | null>(null);
+  const canManageCatalog = canManageInventoryCatalog(currentOperator);
+
+  const recordMovementAudited = (
+    movement: Omit<InventoryMovement, 'id' | 'timestamp'> | InventoryMovement
+  ) => {
+    onRecordMovement?.(stampInventoryMovementAuth(movement, inventoryAuthStampRef.current));
+  };
 
   const promptSecurityAuth = (
     type: 'traspaso' | 'ajuste',
@@ -267,8 +281,13 @@ function InventoryModule({
       setSecurityError(authError);
       return;
     }
-    if (pendingSecurityCallback) {
-      pendingSecurityCallback.execute();
+    inventoryAuthStampRef.current = buildInventoryAuthStamp(currentOperator);
+    try {
+      if (pendingSecurityCallback) {
+        pendingSecurityCallback.execute();
+      }
+    } finally {
+      inventoryAuthStampRef.current = null;
     }
     setIsSecurityModalOpen(false);
     setPendingSecurityCallback(null);
@@ -310,7 +329,7 @@ function InventoryModule({
     if (unique.length === 0) return;
     const updated = addImeisToProduct(product, dest, unique);
     const branchName = ALL_BRANCHES.find((b) => b.id === dest)?.name || dest;
-    onRecordMovement?.({
+    recordMovementAudited({
       type: 'ajuste',
       productId: product.id,
       productCode: product.code,
@@ -347,7 +366,7 @@ function InventoryModule({
           if (!prev) continue;
           const removed = collectProductImeis(prev).filter((im) => !listHasImei(collectProductImeis(next), im));
           if (removed.length === 0) continue;
-          onRecordMovement?.({
+          recordMovementAudited({
             type: 'ajuste',
             productId: next.id,
             productCode: next.code,
@@ -774,7 +793,7 @@ function InventoryModule({
       const prod = products.find((p) => p.id === ingresarSelectedProdId);
       if (!prod) return;
       const updated = addAccessoryStock(prod, destBranch, qty);
-      onRecordMovement?.({
+      recordMovementAudited({
         type: 'ingreso',
         productId: prod.id,
         productCode: prod.code,
@@ -810,7 +829,7 @@ function InventoryModule({
         destBranch,
         qty
       );
-      onRecordMovement?.({
+      recordMovementAudited({
         type: 'creacion',
         productId: newProd.id,
         productCode: newProd.code,
@@ -874,7 +893,7 @@ function InventoryModule({
       if (onCommitEquipmentIngreso) {
         onCommitEquipmentIngreso(updated, prod, movement ? [movement] : []);
       } else {
-        if (movement) onRecordMovement?.(movement);
+        if (movement) recordMovementAudited(movement);
         onUpdateProduct(updated);
       }
     } else {
@@ -914,7 +933,7 @@ function InventoryModule({
       if (onCommitEquipmentIngreso) {
         onCommitEquipmentIngreso(newProd, null, [createdMovement]);
       } else {
-        onRecordMovement?.(createdMovement);
+        recordMovementAudited(createdMovement);
         onAddProduct(newProd);
       }
     }
@@ -1073,7 +1092,7 @@ function InventoryModule({
           return;
         }
         const updated = moveAccessoryStock(live, originId, destId, qty);
-        onRecordMovement?.({
+        recordMovementAudited({
           type: 'traspaso',
           productId: live.id,
           productCode: live.code,
@@ -1127,7 +1146,7 @@ function InventoryModule({
           return;
         }
         const updated = moveImeisOnProduct(live, fromBranchId, toBranchId, selectedTransferImeis);
-        onRecordMovement?.({
+        recordMovementAudited({
           type: 'traspaso',
           productId: live.id,
           productCode: live.code,
@@ -1288,7 +1307,7 @@ function InventoryModule({
           alert(`En ${branchName} ya hay ${qty} pza(s). No hay nada que ajustar.`);
           return;
         }
-        onRecordMovement?.({
+        recordMovementAudited({
           type: 'ajuste',
           productId: live.id,
           productCode: live.code,
@@ -1343,7 +1362,7 @@ function InventoryModule({
           return;
         }
         const updated = removeImeisFromProduct(live, selectedAjustarImeis);
-        onRecordMovement?.({
+        recordMovementAudited({
           type: 'ajuste',
           productId: live.id,
           productCode: live.code,
@@ -1422,7 +1441,7 @@ function InventoryModule({
       price: numPrice
     };
 
-    onRecordMovement?.({
+    recordMovementAudited({
       type: 'precio',
       productId: prod.id,
       productCode: prod.code,
@@ -1463,7 +1482,7 @@ function InventoryModule({
         detailsList.push(`Venta $${original?.price?.toFixed(2) || '0.00'} ➔ $${updatedProduct.price?.toFixed(2) || '0.00'}`);
       }
 
-      onRecordMovement?.({
+      recordMovementAudited({
         type: 'precio',
         productId: updatedProduct.id,
         productCode: updatedProduct.code,
@@ -1531,14 +1550,18 @@ function InventoryModule({
           </div>
 
           <div className="tool-row xl:ml-auto">
-            <button type="button" onClick={handleOpenNuevoProducto} className="tool-btn tool-btn-primary">
-              <PlusCircle className="w-3.5 h-3.5" />
-              Nuevo
-            </button>
-            <button type="button" onClick={() => setLoteKind(activeInventoryTab)} className="tool-btn">
-              <Package className="w-3.5 h-3.5" />
-              Paquete
-            </button>
+            {canManageCatalog && (
+              <button type="button" onClick={handleOpenNuevoProducto} className="tool-btn tool-btn-primary">
+                <PlusCircle className="w-3.5 h-3.5" />
+                Nuevo
+              </button>
+            )}
+            {canManageCatalog && (
+              <button type="button" onClick={() => setLoteKind(activeInventoryTab)} className="tool-btn">
+                <Package className="w-3.5 h-3.5" />
+                Paquete
+              </button>
+            )}
             <button type="button" onClick={() => setIsPrintModalOpen(true)} className="tool-btn">
               <Printer className="w-3.5 h-3.5" />
               Reporte
@@ -2695,14 +2718,16 @@ function InventoryModule({
 
             <div className="p-4 space-y-2">
               <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => handleOpenIngresarForProduct(actionsProduct.id)}
-                  className="flex items-center justify-center gap-1.5 px-3 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold rounded-xl text-xs cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  Agregar
-                </button>
+                {canManageCatalog && (
+                  <button
+                    type="button"
+                    onClick={() => handleOpenIngresarForProduct(actionsProduct.id)}
+                    className="flex items-center justify-center gap-1.5 px-3 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold rounded-xl text-xs cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Agregar
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => handleOpenTransfer(actionsProduct.id)}
@@ -2719,14 +2744,16 @@ function InventoryModule({
                   <SlidersHorizontal className="w-3.5 h-3.5" />
                   Ajustar
                 </button>
-                <button
-                  type="button"
-                  onClick={() => handleOpenPriceModal(actionsProduct.id)}
-                  className="flex items-center justify-center gap-1.5 px-3 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold rounded-xl text-xs cursor-pointer"
-                >
-                  <DollarSign className="w-3.5 h-3.5" />
-                  Precios
-                </button>
+                {canManageCatalog && (
+                  <button
+                    type="button"
+                    onClick={() => handleOpenPriceModal(actionsProduct.id)}
+                    className="flex items-center justify-center gap-1.5 px-3 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold rounded-xl text-xs cursor-pointer"
+                  >
+                    <DollarSign className="w-3.5 h-3.5" />
+                    Precios
+                  </button>
+                )}
               </div>
 
               {actionsProduct.category !== 'recarga' && actionsProduct.category !== 'servicio' && (actionsProduct.code || '').trim() && (
@@ -2885,14 +2912,16 @@ function InventoryModule({
               </div>
 
               <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => handleOpenIngresarForProduct(infoProduct.id)}
-                  className="flex items-center justify-center gap-1.5 px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold rounded-xl text-xs cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  Agregar
-                </button>
+                {canManageCatalog && (
+                  <button
+                    type="button"
+                    onClick={() => handleOpenIngresarForProduct(infoProduct.id)}
+                    className="flex items-center justify-center gap-1.5 px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold rounded-xl text-xs cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Agregar
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => handleOpenTransfer(infoProduct.id)}
@@ -2909,29 +2938,37 @@ function InventoryModule({
                   <SlidersHorizontal className="w-3.5 h-3.5" />
                   Ajustar
                 </button>
-                <button
-                  type="button"
-                  onClick={() => handleOpenPriceModal(infoProduct.id)}
-                  className="flex items-center justify-center gap-1.5 px-3 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold rounded-xl text-xs cursor-pointer"
-                >
-                  <DollarSign className="w-3.5 h-3.5" />
-                  Precios
-                </button>
+                {canManageCatalog && (
+                  <button
+                    type="button"
+                    onClick={() => handleOpenPriceModal(infoProduct.id)}
+                    className="flex items-center justify-center gap-1.5 px-3 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold rounded-xl text-xs cursor-pointer"
+                  >
+                    <DollarSign className="w-3.5 h-3.5" />
+                    Precios
+                  </button>
+                )}
               </div>
 
               <div className="flex items-center justify-between pt-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const target = infoProduct;
-                    closeProductPanels();
-                    setEditingProduct(target);
-                  }}
-                  className="flex items-center gap-1.5 px-4 py-2 bg-amber-500 hover:bg-amber-600 text-slate-950 font-black rounded-xl text-xs shadow-sm cursor-pointer transition-all"
-                >
-                  <Pencil className="w-3.5 h-3.5" />
-                  <span>Modificar Datos</span>
-                </button>
+                {canManageCatalog ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = infoProduct;
+                      closeProductPanels();
+                      setEditingProduct(target);
+                    }}
+                    className="flex items-center gap-1.5 px-4 py-2 bg-amber-500 hover:bg-amber-600 text-slate-950 font-black rounded-xl text-xs shadow-sm cursor-pointer transition-all"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                    <span>Modificar Datos</span>
+                  </button>
+                ) : (
+                  <span className="text-[10px] font-semibold text-slate-500">
+                    Puede corroborar, traspasar y ajustar. Queda registrado en el historial.
+                  </span>
+                )}
                 <button
                   type="button"
                   onClick={() => setInfoProduct(null)}
@@ -3691,6 +3728,9 @@ function InventoryModule({
                 </p>
                 <p className="text-[11px] font-medium text-slate-600">
                   {pendingSecurityCallback.description}
+                </p>
+                <p className="text-[10px] font-semibold text-slate-500 pt-1">
+                  Queda en el historial con su usuario, hora y equipo. Administración recibe aviso.
                 </p>
               </div>
 

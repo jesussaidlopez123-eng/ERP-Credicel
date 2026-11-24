@@ -500,6 +500,11 @@ export default function SettingsModule({
                               (Sesión Actual)
                             </span>
                           )}
+                          {resolvedModuleIds(op).includes('inventory') && op.role === 'cashier' && (
+                            <span className="text-[10px] text-emerald-800 bg-emerald-50 px-1.5 py-0.2 rounded font-extrabold border border-emerald-300 ml-1">
+                              Inventario delegado
+                            </span>
+                          )}
                         </div>
                       </div>
                     </td>
@@ -968,6 +973,8 @@ export default function SettingsModule({
                 </div>
                 <p className="text-[11px] text-slate-500 mb-2">
                   Solo verá en el menú lo que marque aquí. Usuarios queda para administradores.
+                  Si marca Inventario a un cajero, podrá ver el anaquel, traspasar y ajustar; cada
+                  movimiento pide su contraseña y avisa a administración.
                 </p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 bg-slate-50 p-3 rounded-xl border border-slate-200">
                   {MODULE_OPTIONS.map((mod) => {

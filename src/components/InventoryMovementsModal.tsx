@@ -474,6 +474,18 @@ export const InventoryMovementsModal: React.FC<InventoryMovementsModalProps> = (
                         <p className="text-xs text-slate-600 font-medium leading-relaxed">
                           {mov.details || 'Movimiento de inventario'}
                         </p>
+                        {(mov.authorizedByName || mov.operatorName) && (
+                          <p className="text-[10px] font-bold text-slate-500 flex flex-wrap items-center gap-1.5">
+                            <User className="w-3 h-3 text-slate-400" />
+                            <span>
+                              {mov.authorizedByName || mov.operatorName}
+                              {mov.authorizedByUsername ? ` (@${mov.authorizedByUsername})` : ''}
+                            </span>
+                            {mov.deviceLabel && (
+                              <span className="text-slate-400 font-semibold">· {mov.deviceLabel}</span>
+                            )}
+                          </p>
+                        )}
 
                         {/* IMEIs Breakdown if applicable */}
                         {Array.isArray(mov.imeis) && mov.imeis.length > 0 && (
