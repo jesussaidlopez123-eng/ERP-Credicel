@@ -5,7 +5,14 @@ import { Branch, Operator, ModuleId, AppNotification, Product, SaleTicket, Expen
 import { INITIAL_PRODUCTS } from '../data/initialProducts';
 import { INITIAL_REPAIR_PRICES } from '../data/initialRepairPrices';
 import { INITIAL_OPERATORS } from '../data/initialOperators';
-import { ALL_BRANCHES, COMMERCIAL_BRANCHES, getBranchDisplayName, hasCashTill, normalizeBranchId } from '../data/initialBranches';
+import {
+  ALL_BRANCHES,
+  COMMERCIAL_BRANCHES,
+  getBranchDisplayName,
+  hasCashTill,
+  liveOperatorBranchIds,
+  normalizeBranchId
+} from '../data/initialBranches';
 import { canOpenModule, defaultModuleForOperator, normalizeRole } from '../lib/roles';
 import {
   buildInventoryControlNotice,
@@ -29,6 +36,7 @@ import {
   saveInventoryMovementToFirestore,
   subscribeToBranchFunds,
   ensureBranchFundsZeroedOnce,
+  type FirestoreReadScope,
   getActiveCashSession,
   subscribeToOpenCashSession,
   subscribeToAllOpenCashSessions,
@@ -445,21 +453,39 @@ export default function Dashboard({
     activeModule === 'pos' || activeModule === 'repairs' || activeModule === 'executive' || activeModule === 'sales';
   const needsAgendaFeed = isAgendaOpen || activeModule === 'credicelDashboard';
 
+  const firestoreReadScope = useMemo<FirestoreReadScope>(() => {
+    if (normalizeRole(currentOperator.role) === 'admin') {
+      return { unrestricted: true, branchField: 'branchId' };
+    }
+    const fromOperator = liveOperatorBranchIds(currentOperator.branchIds || []);
+    const branchIds =
+      fromOperator.length > 0
+        ? fromOperator
+        : currentBranch?.id
+          ? [normalizeBranchId(currentBranch.id)]
+          : [];
+    return { branchIds, branchField: 'branchId' };
+  }, [currentOperator.role, currentOperator.branchIds, currentBranch?.id]);
+
   useEffect(() => {
     const unsubNotifs = subscribeToNotifications((notifs) => {
       setNotifications(Array.isArray(notifs) ? notifs : []);
     });
-    const unsubFunds = subscribeToBranchFunds((funds) => {
-      if (funds && typeof funds === 'object') {
-        setBranchCashFunds((prev) => ({ ...prev, ...funds }));
-      }
-    });
+    const unsubFunds = subscribeToBranchFunds(
+      (funds) => {
+        if (funds && typeof funds === 'object') {
+          setBranchCashFunds((prev) => ({ ...prev, ...funds }));
+        }
+      },
+      undefined,
+      firestoreReadScope
+    );
     void ensureBranchFundsZeroedOnce();
     return () => {
       unsubNotifs();
       unsubFunds();
     };
-  }, []);
+  }, [firestoreReadScope]);
 
   useEffect(() => {
     if (!needsCatalog) return;
@@ -506,7 +532,8 @@ export default function Dashboard({
         }
         markCloudUp();
       },
-      () => markCloudDown()
+      () => markCloudDown(),
+      firestoreReadScope
     );
     const unsubExpenses = subscribeToExpenses(
       (exps) => {
@@ -524,7 +551,8 @@ export default function Dashboard({
         }
         markCloudUp();
       },
-      () => markCloudDown()
+      () => markCloudDown(),
+      firestoreReadScope
     );
     const unsubCortes = subscribeToCortesX(
       (cortes) => {
@@ -545,14 +573,15 @@ export default function Dashboard({
         setLiveHistoryReady(true);
         markCloudUp();
       },
-      () => markCloudDown()
+      () => markCloudDown(),
+      firestoreReadScope
     );
     return () => {
       unsubSales();
       unsubExpenses();
       unsubCortes();
     };
-  }, [needsCajaFeed]);
+  }, [needsCajaFeed, firestoreReadScope]);
 
   useEffect(() => {
     if (activeModule !== 'pos') return;

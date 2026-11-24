@@ -45,34 +45,71 @@ service cloud.firestore {
         || bid in tokenBranches();
     }
 
+    function docBranch(data) {
+      return data.keys().hasAny(['sucursal_id'])
+        && data.sucursal_id is string
+        && data.sucursal_id != ''
+        ? data.sucursal_id
+        : (data.keys().hasAny(['branchId']) && data.branchId is string && data.branchId != ''
+            ? data.branchId
+            : (data.keys().hasAny(['targetBranchId']) && data.targetBranchId is string && data.targetBranchId != ''
+                ? data.targetBranchId
+                : (data.keys().hasAny(['sourceBranchId']) && data.sourceBranchId is string && data.sourceBranchId != ''
+                    ? data.sourceBranchId
+                    : '')));
+    }
+
     function resourceBranch() {
-      return resource.data.keys().hasAny(['sucursal_id'])
-        && resource.data.sucursal_id is string
-        && resource.data.sucursal_id != ''
-        ? resource.data.sucursal_id
-        : (resource.data.keys().hasAny(['branchId']) && resource.data.branchId is string
-            ? resource.data.branchId
-            : '');
+      return docBranch(resource.data);
     }
 
     function requestBranch() {
-      return request.resource.data.keys().hasAny(['sucursal_id'])
-        && request.resource.data.sucursal_id is string
-        && request.resource.data.sucursal_id != ''
-        ? request.resource.data.sucursal_id
-        : (request.resource.data.keys().hasAny(['branchId']) && request.resource.data.branchId is string
-            ? request.resource.data.branchId
-            : '');
+      return docBranch(request.resource.data);
+    }
+
+    function canReadBranchDoc() {
+      return isPosUser()
+        && (isAdmin()
+            || canAccessBranch(resourceBranch())
+            || resourceBranch() == '');
     }
 
     function canWriteBranchDoc() {
       return isPosUser()
         && (isAdmin() || canAccessBranch(requestBranch()))
-        && (resource == null || isAdmin() || canAccessBranch(resourceBranch()));
+        && (resource == null || isAdmin() || canAccessBranch(resourceBranch()) || resourceBranch() == '');
     }
 
     function noPasswordField() {
       return !request.resource.data.keys().hasAny(['password']);
+    }
+
+    /** Cancelar venta: solo administrador (la UI ya pide clave de admin). */
+    function isCancellingSale() {
+      return request.resource.data.keys().hasAny(['estado'])
+        && request.resource.data.estado == 'CANCELADA';
+    }
+
+    function canWriteSaleDoc() {
+      return isAdmin()
+        || (canWriteBranchDoc() && !isCancellingSale());
+    }
+
+    /** Cajeros solo pueden tocar stock/IMEI, no precios ni ficha del catálogo. */
+    function productInventoryKeysOnly() {
+      return request.resource.data.diff(resource.data).affectedKeys()
+        .hasOnly([
+          'branchStock',
+          'stock',
+          'branchImeiMap',
+          'imeiList',
+          'imeis',
+          'imei',
+          'deviceId',
+          'deviceLabel',
+          'savedAtLocal',
+          'updatedAt'
+        ]);
     }
 
     match /operators/{operatorId} {
@@ -87,44 +124,51 @@ service cloud.firestore {
     }
 
     match /ventas/{id} {
-      allow read: if isPosUser();
-      allow write: if canWriteBranchDoc();
+      allow read: if canReadBranchDoc();
+      allow create: if canWriteBranchDoc();
+      allow update: if canWriteSaleDoc();
+      allow delete: if isAdmin();
     }
     match /sales/{id} {
-      allow read: if isPosUser();
-      allow write: if canWriteBranchDoc();
+      allow read: if canReadBranchDoc();
+      allow create: if canWriteBranchDoc();
+      allow update: if canWriteSaleDoc();
+      allow delete: if isAdmin();
     }
     match /gastos/{id} {
-      allow read: if isPosUser();
+      allow read: if canReadBranchDoc();
       allow write: if canWriteBranchDoc();
     }
     match /expenses/{id} {
-      allow read: if isPosUser();
+      allow read: if canReadBranchDoc();
       allow write: if canWriteBranchDoc();
     }
     match /sesiones_caja/{id} {
-      allow read: if isPosUser();
+      allow read: if canReadBranchDoc();
       allow write: if canWriteBranchDoc();
     }
     match /corteXRecords/{id} {
-      allow read: if isPosUser();
+      allow read: if canReadBranchDoc();
       allow write: if canWriteBranchDoc();
     }
     match /notifications/{id} {
+      // Avisos de traspaso/control van a varias cajas; el filtro sensible es ventas/caja.
       allow read: if isPosUser();
-      allow write: if canWriteBranchDoc();
+      allow write: if canWriteBranchDoc() || isAdmin();
     }
     match /inventoryMovements/{id} {
+      // Kardex compartido: traspasos tocan dos sucursales; el control está en la escritura.
       allow read: if isPosUser();
       allow write: if canWriteBranchDoc();
     }
     match /creditAccounts/{id} {
+      // Cartera CrediCel se consulta en POS sin filtro de sucursal en cliente.
       allow read: if isPosUser();
-      allow write: if canWriteBranchDoc();
+      allow write: if canWriteBranchDoc() || isManager();
     }
     match /repairRecords/{id} {
       allow read: if isPosUser();
-      allow write: if canWriteBranchDoc();
+      allow write: if canWriteBranchDoc() || isManager();
     }
     match /repairDeletions/{id} {
       allow read: if isPosUser();
@@ -132,26 +176,40 @@ service cloud.firestore {
     }
 
     match /branchCashFunds/{branchId} {
-      allow read: if isPosUser();
+      allow read: if isPosUser() && (isAdmin() || canAccessBranch(branchId));
       allow write: if isPosUser() && canAccessBranch(branchId);
     }
     match /branchOpenSessions/{branchId} {
-      allow read: if isPosUser();
+      allow read: if isPosUser() && (isAdmin() || canAccessBranch(branchId));
       allow write: if isPosUser() && canAccessBranch(branchId);
     }
 
     match /products/{id} {
-      allow read, write: if isPosUser();
+      allow read: if isPosUser();
+      allow create: if isManager();
+      allow delete: if isAdmin();
+      allow update: if isManager() || (isPosUser() && productInventoryKeysOnly());
     }
     match /repairPrices/{id} {
       allow read: if isPosUser();
       allow write: if isAdmin();
     }
     match /meta/{id} {
-      allow read, write: if isPosUser();
+      allow read: if isPosUser();
+      allow write: if isPosUser();
     }
     match /folioCounters/{id} {
-      allow read, write: if isPosUser();
+      allow read: if isPosUser()
+        && (isAdmin()
+            || (resource.data.keys().hasAny(['branchId'])
+                && canAccessBranch(resource.data.branchId)));
+      allow create, update: if isPosUser()
+        && request.resource.data.keys().hasAny(['branchId'])
+        && canAccessBranch(request.resource.data.branchId)
+        && (resource == null
+            || (resource.data.keys().hasAny(['branchId'])
+                && canAccessBranch(resource.data.branchId)));
+      allow delete: if isAdmin();
     }
 
     match /purchaseDrafts/{id} {

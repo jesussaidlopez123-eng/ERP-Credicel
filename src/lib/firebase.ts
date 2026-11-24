@@ -452,6 +452,21 @@ function mapSnapDocs<T extends { id: string }>(snapshot: QuerySnapshot): T[] {
   return snapshot.docs.map((d) => ({ ...(d.data() as T), id: d.id }));
 }
 
+/** Alcance de lectura: admin sin filtro; cajero/encargado solo sus sucursales. */
+export type FirestoreReadScope = {
+  unrestricted?: boolean;
+  branchIds?: string[];
+  branchField?: 'branchId' | 'sucursal_id';
+};
+
+function scopedBranchIds(scope?: FirestoreReadScope): string[] {
+  if (!scope || scope.unrestricted) return [];
+  return [...new Set((scope.branchIds || []).map((id) => normalizeBranchId(id)).filter(Boolean))].slice(
+    0,
+    10
+  );
+}
+
 /**
  * Escucha en vivo con orderBy + limit. Si falta índice, baja a limit suelto.
  * El cleanup cierra la escucha activa aunque haya habido reintento.
@@ -461,21 +476,33 @@ function subscribeLimitedCollection<T extends { id: string }>(
   orderField: string,
   pageSize: number,
   onUpdate: (rows: T[]) => void,
-  onError?: (err: unknown) => void
+  onError?: (err: unknown) => void,
+  scope?: FirestoreReadScope
 ): () => void {
   const colRef = collection(db, collectionName);
   let unsub: (() => void) | null = null;
   let stopped = false;
   let mode: 'ordered' | 'limited' = 'ordered';
+  const branches = scopedBranchIds(scope);
+  const branchField = scope?.branchField || 'branchId';
+  const mustScope = Boolean(scope) && !scope?.unrestricted;
 
   const attach = () => {
     if (stopped) return;
-    const qRef =
-      mode === 'ordered'
-        ? query(colRef, orderBy(orderField, 'desc'), limit(pageSize))
-        : query(colRef, limit(pageSize));
+    if (mustScope && branches.length === 0) {
+      onUpdate([]);
+      return;
+    }
+    const base =
+      branches.length > 0
+        ? mode === 'ordered'
+          ? query(colRef, where(branchField, 'in', branches), orderBy(orderField, 'desc'), limit(pageSize))
+          : query(colRef, where(branchField, 'in', branches), limit(pageSize))
+        : mode === 'ordered'
+          ? query(colRef, orderBy(orderField, 'desc'), limit(pageSize))
+          : query(colRef, limit(pageSize));
     unsub = onSnapshot(
-      qRef,
+      base,
       (snapshot) => {
         onUpdate(mapSnapDocs<T>(snapshot));
       },
@@ -1655,7 +1682,7 @@ function subscribeMergedCollection<T extends { id: string }>(
   secondaryName: string,
   onUpdate: (rows: T[]) => void,
   onError?: (err: any) => void,
-  options?: { orderField?: string; pageSize?: number }
+  options?: { orderField?: string; pageSize?: number; scope?: FirestoreReadScope }
 ) {
   let primary: T[] = [];
   let secondary: T[] = [];
@@ -1664,6 +1691,9 @@ function subscribeMergedCollection<T extends { id: string }>(
   let stopped = false;
   const orderField = options?.orderField || 'timestamp';
   const pageSize = options?.pageSize ?? LIVE_LIMIT.sales;
+  const scope = options?.scope;
+  const branches = scopedBranchIds(scope);
+  const branchField = scope?.branchField || 'branchId';
 
   const emit = () => {
     if (stopped || !primaryReady) return;
@@ -1676,6 +1706,14 @@ function subscribeMergedCollection<T extends { id: string }>(
     onUpdate(loaded);
   };
 
+  const buildSecondaryQuery = () => {
+    const colRef = collection(db, secondaryName);
+    if (branches.length > 0) {
+      return query(colRef, where(branchField, 'in', branches), orderBy(orderField, 'desc'), limit(pageSize));
+    }
+    return query(colRef, orderBy(orderField, 'desc'), limit(pageSize));
+  };
+
   const pullSecondaryOnce = () => {
     if (secondaryFetched) return;
     secondaryFetched = true;
@@ -1683,12 +1721,7 @@ function subscribeMergedCollection<T extends { id: string }>(
       emit();
       return;
     }
-    const secondaryQuery = query(
-      collection(db, secondaryName),
-      orderBy(orderField, 'desc'),
-      limit(pageSize)
-    );
-    getDocs(secondaryQuery)
+    getDocs(buildSecondaryQuery())
       .then((snapshot) => {
         if (stopped) return;
         secondary = mapSnapDocs<T>(snapshot);
@@ -1714,12 +1747,7 @@ function subscribeMergedCollection<T extends { id: string }>(
       console.error(`[Firestore] subscribe ${primaryName} error:`, err);
       if (onError) onError(err);
       if (primaryReady || stopped) return;
-      const fallbackQuery = query(
-        collection(db, secondaryName),
-        orderBy(orderField, 'desc'),
-        limit(pageSize)
-      );
-      getDocs(fallbackQuery)
+      getDocs(buildSecondaryQuery())
         .then((snapshot) => {
           if (stopped) return;
           secondaryFetched = true;
@@ -1731,7 +1759,8 @@ function subscribeMergedCollection<T extends { id: string }>(
         .catch((secondaryErr) => {
           console.warn(`[Firestore] one-shot ${secondaryName} failed:`, secondaryErr);
         });
-    }
+    },
+    scope
   );
 
   return () => {
@@ -1742,14 +1771,15 @@ function subscribeMergedCollection<T extends { id: string }>(
 
 export function subscribeToSales(
   onSalesUpdate: (sales: SaleTicket[]) => void,
-  onError?: (err: any) => void
+  onError?: (err: any) => void,
+  scope?: FirestoreReadScope
 ) {
   return subscribeMergedCollection<SaleTicket>(
     SALES_COLLECTION,
     VENTAS_COLLECTION,
     onSalesUpdate,
     onError,
-    { orderField: 'timestamp', pageSize: LIVE_LIMIT.sales }
+    { orderField: 'timestamp', pageSize: LIVE_LIMIT.sales, scope }
   );
 }
 
@@ -1822,14 +1852,15 @@ export async function saveSaleTicketToFirestore(ticket: SaleTicket) {
 // ----------------------------------------------------
 export function subscribeToExpenses(
   onExpensesUpdate: (expenses: Expense[]) => void,
-  onError?: (err: any) => void
+  onError?: (err: any) => void,
+  scope?: FirestoreReadScope
 ) {
   return subscribeMergedCollection<Expense>(
     EXPENSES_COLLECTION,
     GASTOS_COLLECTION,
     onExpensesUpdate,
     onError,
-    { orderField: 'timestamp', pageSize: LIVE_LIMIT.expenses }
+    { orderField: 'timestamp', pageSize: LIVE_LIMIT.expenses, scope }
   );
 }
 
@@ -2062,30 +2093,57 @@ export async function ensureBranchFundsZeroedOnce(): Promise<void> {
 
 export function subscribeToBranchFunds(
   onFundsUpdate: (funds: Record<string, number>) => void,
-  onError?: (err: any) => void
+  onError?: (err: any) => void,
+  scope?: FirestoreReadScope
 ) {
-  const col = collection(db, BRANCH_FUNDS_COLLECTION);
-  return onSnapshot(
-    col,
-    (snapshot) => {
-      const docs: Array<{ id: string; data: Record<string, unknown> }> = [];
-      snapshot.forEach((d) => {
-        docs.push({ id: d.id, data: d.data() as Record<string, unknown> });
-      });
-      const fundsMap = mapBranchFundsSnapshot(docs);
-      Object.entries(fundsMap).forEach(([id, amount]) => persistLocalBranchFund(id, amount));
-      onFundsUpdate(fundsMap);
-    },
-    (err) => {
-      console.error('[Firestore] subscribeToBranchFunds error:', err);
-      if (onError) onError(err);
-    }
+  const branches = scopedBranchIds(scope);
+  if (scope?.unrestricted || branches.length === 0) {
+    const col = collection(db, BRANCH_FUNDS_COLLECTION);
+    return onSnapshot(
+      col,
+      (snapshot) => {
+        const docs: Array<{ id: string; data: Record<string, unknown> }> = [];
+        snapshot.forEach((d) => {
+          docs.push({ id: d.id, data: d.data() as Record<string, unknown> });
+        });
+        const fundsMap = mapBranchFundsSnapshot(docs);
+        Object.entries(fundsMap).forEach(([id, amount]) => persistLocalBranchFund(id, amount));
+        onFundsUpdate(fundsMap);
+      },
+      (err) => {
+        console.error('[Firestore] subscribeToBranchFunds error:', err);
+        if (onError) onError(err);
+      }
+    );
+  }
+
+  const fundsMap: Record<string, number> = {};
+  const unsubs = branches.map((branchId) =>
+    onSnapshot(
+      doc(db, BRANCH_FUNDS_COLLECTION, branchId),
+      (snap) => {
+        if (snap.exists()) {
+          const amount = parseCashFundAmount(snap.data() as Record<string, unknown>);
+          fundsMap[branchId] = amount;
+          persistLocalBranchFund(branchId, amount);
+        } else {
+          fundsMap[branchId] = readLocalBranchFund(branchId) || 0;
+        }
+        onFundsUpdate({ ...fundsMap });
+      },
+      (err) => {
+        console.error(`[Firestore] fondo ${branchId}:`, err);
+        if (onError) onError(err);
+      }
+    )
   );
+  return () => unsubs.forEach((u) => u());
 }
 
 export function subscribeToCortesX(
   onCortesUpdate: (cortes: CorteXRecord[]) => void,
-  onError?: (err: any) => void
+  onError?: (err: any) => void,
+  scope?: FirestoreReadScope
 ) {
   return subscribeLimitedCollection<CorteXRecord>(
     CORTE_X_COLLECTION,
@@ -2095,7 +2153,8 @@ export function subscribeToCortesX(
       loaded.sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''));
       onCortesUpdate(loaded);
     },
-    onError
+    onError,
+    scope
   );
 }
 
