@@ -6,10 +6,8 @@ service firebase.storage {
     }
     function isManager() {
       return signedIn()
-        && (
-          (request.auth.token.pos == true && request.auth.token.role in ['admin', 'manager'])
-          || request.auth.token.email == 'admin@effective-airline-9gtt6.firebaseapp.com'
-        );
+        && request.auth.token.pos == true
+        && request.auth.token.role in ['admin', 'manager'];
     }
 
     match /credicel-dashboard/{allPaths=**} {

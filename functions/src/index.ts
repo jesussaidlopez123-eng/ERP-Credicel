@@ -204,13 +204,11 @@ export const scheduledMidnightCleanup = functions.pubsub
     return null;
   });
 
-const BOOTSTRAP_EMAIL = 'admin@effective-airline-9gtt6.firebaseapp.com';
 const AUTH_DOMAIN = 'effective-airline-9gtt6.firebaseapp.com';
 
 function callerIsAdmin(context: functions.https.CallableContext): boolean {
   const token = context.auth?.token as Record<string, unknown> | undefined;
   if (!context.auth || !token) return false;
-  if (String(token.email || '').toLowerCase() === BOOTSTRAP_EMAIL) return true;
   return token.pos === true && token.role === 'admin';
 }
 
@@ -304,9 +302,6 @@ export const refreshMyAccess = functions.https.onCall(async (_data, context) => 
     if (String(data.removedAt || '').trim()) return;
     match = { id: docSnap.id, ...data };
   });
-  if (!match && email === BOOTSTRAP_EMAIL) {
-    match = { id: 'o1', role: 'admin', branchIds: ['all'], username: 'admin' };
-  }
   if (!match) {
     throw new functions.https.HttpsError(
       'permission-denied',

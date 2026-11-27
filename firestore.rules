@@ -9,19 +9,14 @@ service cloud.firestore {
       return signedIn() && request.auth.token.pos == true;
     }
 
-    function bootstrapAdmin() {
-      return signedIn()
-        && request.auth.token.email == 'admin@effective-airline-9gtt6.firebaseapp.com';
-    }
-
     function isPosUser() {
-      return posClaim() || bootstrapAdmin();
+      return posClaim();
     }
 
     function tokenRole() {
       return posClaim() && request.auth.token.role is string
         ? request.auth.token.role
-        : (bootstrapAdmin() ? 'admin' : '');
+        : '';
     }
 
     function isAdmin() {
@@ -283,8 +278,8 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
     match /meta/{id} {
-      allow read: if isPosUser();
-      allow write: if isPosUser();
+      allow read: if isAdmin();
+      allow write: if isAdmin();
     }
     match /folioCounters/{id} {
       allow read: if isPosUser()

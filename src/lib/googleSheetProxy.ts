@@ -1,5 +1,7 @@
+import { createVerify } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Plugin } from 'vite';
+import firebaseConfig from '../../firebase-applet-config.json';
 import { googleSheetCsvExportUrl, isAllowedGoogleSheetId, looksLikeGoogleLoginHtml } from './googleSheetsUrls';
 
 export const GOOGLE_SHEET_PROXY_PREFIX = '/api/google-sheet-csv';
@@ -30,24 +32,84 @@ export function isLoopbackHost(hostHeader: unknown): boolean {
   return host === '127.0.0.1' || host === 'localhost' || host === '::1';
 }
 
-export function bearerLooksLikeIdToken(header: unknown): boolean {
+export function bearerToken(header: unknown): string {
   const raw = Array.isArray(header) ? String(header[0] || '') : String(header || '');
   const match = raw.match(/^Bearer\s+(\S+)$/i);
-  if (!match) return false;
-  const parts = match[1].split('.');
-  return parts.length === 3 && parts.every((part) => part.length > 0);
+  return match ? match[1] : '';
+}
+
+function decodePart(part: string): Record<string, unknown> | null {
+  try {
+    const pad = part.replace(/-/g, '+').replace(/_/g, '/');
+    const json = Buffer.from(pad, 'base64').toString('utf8');
+    const parsed = JSON.parse(json) as unknown;
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+export type FirebaseCertMap = Record<string, string>;
+
+const FIREBASE_CERTS_URL =
+  'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com';
+
+async function fetchFirebaseCerts(): Promise<FirebaseCertMap> {
+  const res = await fetch(FIREBASE_CERTS_URL);
+  if (!res.ok) return {};
+  const body = (await res.json()) as unknown;
+  if (!body || typeof body !== 'object') return {};
+  return body as FirebaseCertMap;
+}
+
+/** Rechaza un JWT de tres partes si la firma de Firebase no cuadra. */
+export async function verifyFirebaseIdToken(
+  token: string,
+  projectId = firebaseConfig.projectId,
+  loadCerts: () => Promise<FirebaseCertMap> = fetchFirebaseCerts
+): Promise<boolean> {
+  const parts = token.split('.');
+  if (parts.length !== 3 || parts.some((part) => !part)) return false;
+  const header = decodePart(parts[0]);
+  const payload = decodePart(parts[1]);
+  if (!header || !payload) return false;
+  if (header.alg !== 'RS256' || typeof header.kid !== 'string' || !header.kid) return false;
+  const now = Math.floor(Date.now() / 1000);
+  if (payload.aud !== projectId) return false;
+  if (payload.iss !== `https://securetoken.google.com/${projectId}`) return false;
+  if (typeof payload.exp !== 'number' || payload.exp <= now) return false;
+  if (typeof payload.sub !== 'string' || !payload.sub) return false;
+  let certs: FirebaseCertMap;
+  try {
+    certs = await loadCerts();
+  } catch {
+    return false;
+  }
+  const cert = certs[header.kid];
+  if (!cert) return false;
+  try {
+    const verifier = createVerify('RSA-SHA256');
+    verifier.update(`${parts[0]}.${parts[1]}`);
+    verifier.end();
+    return verifier.verify(cert, parts[2], 'base64url');
+  } catch {
+    return false;
+  }
 }
 
 export function inspectGoogleSheetProxyAccess(req: {
   headers?: { host?: unknown; authorization?: unknown };
-}): { status: number; error?: string } {
-  if (!isLoopbackHost(req.headers?.host)) {
+  socket?: { remoteAddress?: unknown };
+}): { status: number; error?: string; token?: string } {
+  const remote = req.socket?.remoteAddress;
+  if (!isLoopbackHost(req.headers?.host) || !isLoopbackHost(remote)) {
     return { status: 403, error: 'El proxy de Google Sheets solo funciona en la caja local.' };
   }
-  if (!bearerLooksLikeIdToken(req.headers?.authorization)) {
+  const token = bearerToken(req.headers?.authorization);
+  if (!token) {
     return { status: 401, error: 'Inicia sesión para leer la hoja de precios.' };
   }
-  return { status: 200 };
+  return { status: 200, token };
 }
 
 async function handle(req: IncomingMessage, res: ServerResponse, next: () => void): Promise<void> {
@@ -57,10 +119,17 @@ async function handle(req: IncomingMessage, res: ServerResponse, next: () => voi
     return;
   }
   const access = inspectGoogleSheetProxyAccess(req);
-  if (access.status !== 200) {
+  if (access.status !== 200 || !access.token) {
     res.statusCode = access.status;
     res.setHeader('Content-Type', 'text/plain; charset=utf-8');
     res.end(access.error || 'No autorizado.');
+    return;
+  }
+  const tokenOk = await verifyFirebaseIdToken(access.token);
+  if (!tokenOk) {
+    res.statusCode = 401;
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.end('La sesión no es válida.');
     return;
   }
   const inspected = inspectGoogleSheetProxyRequest(rawUrl);
