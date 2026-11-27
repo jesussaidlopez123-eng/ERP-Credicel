@@ -84,15 +84,95 @@ service cloud.firestore {
       return !request.resource.data.keys().hasAny(['password']);
     }
 
+    function changedKeys() {
+      return request.resource.data.diff(resource.data).affectedKeys();
+    }
+
     /** Cancelar venta: solo administrador (la UI ya pide clave de admin). */
     function isCancellingSale() {
       return request.resource.data.keys().hasAny(['estado'])
         && request.resource.data.estado == 'CANCELADA';
     }
 
-    function canWriteSaleDoc() {
+    function saleMoneyUnchanged() {
+      return request.resource.data.total == resource.data.total
+        && request.resource.data.items == resource.data.items
+        && request.resource.data.paymentMethod == resource.data.paymentMethod
+        && request.resource.data.get('cashReceived', 0) == resource.data.get('cashReceived', 0)
+        && request.resource.data.get('change', 0) == resource.data.get('change', 0)
+        && request.resource.data.get('folio', '') == resource.data.get('folio', '')
+        && request.resource.data.timestamp == resource.data.timestamp
+        && request.resource.data.get('estado', 'COMPLETADA') == resource.data.get('estado', 'COMPLETADA')
+        && request.resource.data.branchId == resource.data.branchId;
+    }
+
+    /** El cajero crea el ticket. Después solo puede sellarlo al corte, no cambiar el cobro. */
+    function canUpdateSale() {
       return isAdmin()
-        || (canWriteBranchDoc() && !isCancellingSale());
+        || (canWriteBranchDoc()
+            && !isCancellingSale()
+            && saleMoneyUnchanged()
+            && changedKeys().hasOnly([
+              'sesion_caja_id',
+              'corteXId',
+              'corteXClosedAt',
+              'sucursal_id',
+              'deviceId',
+              'deviceLabel',
+              'savedAtLocal'
+            ]));
+    }
+
+    function expenseMoneyUnchanged() {
+      return request.resource.data.amount == resource.data.amount
+        && request.resource.data.concept == resource.data.concept
+        && request.resource.data.branchId == resource.data.branchId;
+    }
+
+    /** El cajero registra el gasto. No puede cambiar el monto ni borrarlo. */
+    function canUpdateExpense() {
+      return isAdmin()
+        || (canWriteBranchDoc()
+            && expenseMoneyUnchanged()
+            && changedKeys().hasOnly([
+              'sesion_caja_id',
+              'corteXId',
+              'corteXClosedAt',
+              'sucursal_id',
+              'deviceId',
+              'deviceLabel',
+              'savedAtLocal'
+            ]));
+    }
+
+    function sessionOpeningUnchanged() {
+      return request.resource.data.monto_inicial_efectivo == resource.data.monto_inicial_efectivo
+        && request.resource.data.fecha_apertura == resource.data.fecha_apertura
+        && request.resource.data.sucursal_id == resource.data.sucursal_id
+        && request.resource.data.estado in ['ABIERTA', 'CERRADA'];
+    }
+
+    /** Abrir y cerrar el turno. Un turno ya cerrado no se reabre ni se reescribe el arqueo. */
+    function canUpdateSession() {
+      return isAdmin()
+        || (canWriteBranchDoc()
+            && resource.data.estado == 'ABIERTA'
+            && sessionOpeningUnchanged());
+    }
+
+    function corteIsEmptyAutoClose() {
+      return resource.data.get('totalSales', 0) == 0
+        && resource.data.get('totalExpenses', 0) == 0
+        && resource.data.get('countedCash', 0) == 0
+        && resource.data.closingNotes is string
+        && resource.data.closingNotes.matches('.*23:00.*');
+    }
+
+    /** El corte se crea al cerrar. Después solo un admin lo corrige, salvo el cierre automático vacío. */
+    function canUpdateCorte() {
+      return isAdmin()
+        || (canWriteBranchDoc() && changedKeys().hasOnly(['reverted', 'revertedAt']))
+        || (canWriteBranchDoc() && (resource.data.reverted == true || corteIsEmptyAutoClose()));
     }
 
     /** Cajeros solo pueden tocar stock/IMEI, no precios ni ficha del catálogo. */
@@ -125,31 +205,39 @@ service cloud.firestore {
 
     match /ventas/{id} {
       allow read: if canReadBranchDoc();
-      allow create: if canWriteBranchDoc();
-      allow update: if canWriteSaleDoc();
+      allow create: if canWriteBranchDoc() && request.resource.data.get('estado', 'COMPLETADA') != 'CANCELADA';
+      allow update: if canUpdateSale();
       allow delete: if isAdmin();
     }
     match /sales/{id} {
       allow read: if canReadBranchDoc();
-      allow create: if canWriteBranchDoc();
-      allow update: if canWriteSaleDoc();
+      allow create: if canWriteBranchDoc() && request.resource.data.get('estado', 'COMPLETADA') != 'CANCELADA';
+      allow update: if canUpdateSale();
       allow delete: if isAdmin();
     }
     match /gastos/{id} {
       allow read: if canReadBranchDoc();
-      allow write: if canWriteBranchDoc();
+      allow create: if canWriteBranchDoc();
+      allow update: if canUpdateExpense();
+      allow delete: if isAdmin();
     }
     match /expenses/{id} {
       allow read: if canReadBranchDoc();
-      allow write: if canWriteBranchDoc();
+      allow create: if canWriteBranchDoc();
+      allow update: if canUpdateExpense();
+      allow delete: if isAdmin();
     }
     match /sesiones_caja/{id} {
       allow read: if canReadBranchDoc();
-      allow write: if canWriteBranchDoc();
+      allow create: if canWriteBranchDoc() && request.resource.data.estado == 'ABIERTA';
+      allow update: if canUpdateSession();
+      allow delete: if isAdmin();
     }
     match /corteXRecords/{id} {
       allow read: if canReadBranchDoc();
-      allow write: if canWriteBranchDoc();
+      allow create: if canWriteBranchDoc();
+      allow update: if canUpdateCorte();
+      allow delete: if isAdmin();
     }
     match /notifications/{id} {
       // Avisos de traspaso/control van a varias cajas; el filtro sensible es ventas/caja.
