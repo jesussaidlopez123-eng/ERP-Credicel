@@ -23,6 +23,28 @@ interface LoginProps {
   branches?: Branch[];
 }
 
+function foldPerson(value: string): string {
+  return String(value || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+}
+
+function isSaidOperator(op: Operator): boolean {
+  const name = foldPerson(op.name);
+  const user = foldPerson(op.username).replace(/\s+/g, '');
+  return name.includes('said') || user === 'said' || user === 'sl';
+}
+
+/** Said queda al final; el resto conserva el orden alfabético. */
+export function loginOperatorOrder(ops: Operator[]): Operator[] {
+  return [...ops].sort((a, b) => {
+    const rank = Number(isSaidOperator(a)) - Number(isSaidOperator(b));
+    if (rank !== 0) return rank;
+    return foldPerson(a.name).localeCompare(foldPerson(b.name), 'es');
+  });
+}
+
 export default function Login({ 
   onLogin, 
   operators = INITIAL_OPERATORS, 
@@ -35,23 +57,18 @@ export default function Login({
   const [error, setError] = useState<string>('');
   const [submitting, setSubmitting] = useState<boolean>(false);
 
-  const safeOperators = Array.isArray(operators) && operators.length > 0 ? operators : INITIAL_OPERATORS;
+  const safeOperators = loginOperatorOrder(
+    Array.isArray(operators) && operators.length > 0 ? operators : INITIAL_OPERATORS
+  );
   const safeBranches = Array.isArray(branches) && branches.length > 0 ? branches : COMMERCIAL_BRANCHES;
 
-  React.useEffect(() => {
-    if (!selectedOperatorId && safeOperators.length > 0) {
-      setSelectedOperatorId(safeOperators[0].id);
-    }
-  }, [safeOperators, selectedOperatorId]);
-
-  // Selected operator object
-  const selectedOperator = safeOperators.find((o) => o.id === selectedOperatorId) || safeOperators[0];
+  const selectedOperator = safeOperators.find((o) => o.id === selectedOperatorId);
 
   const isAdminUser = normalizeRole(selectedOperator?.role) === 'admin';
 
   // Cajero y encargado entran a su sucursal. Administración no se ata a una caja.
-  const assignedBranch: Branch = React.useMemo(() => {
-    if (!selectedOperator) return safeBranches[0];
+  const assignedBranch: Branch | undefined = React.useMemo(() => {
+    if (!selectedOperator) return undefined;
     if (normalizeRole(selectedOperator.role) === 'admin') return ADMIN_WORKSPACE;
     const allowed = liveOperatorBranchIds(selectedOperator.branchIds);
     const preferred = selectedBranchId && allowed.includes(normalizeBranchId(selectedBranchId))
@@ -84,10 +101,13 @@ export default function Login({
     setSubmitting(true);
     try {
       await signInOperator(operator.username, password);
-      onLogin(
-        normalizeRole(operator.role) === 'admin' ? ADMIN_WORKSPACE : assignedBranch,
-        stripOperatorSecrets(operator)
-      );
+      const branch =
+        normalizeRole(operator.role) === 'admin' ? ADMIN_WORKSPACE : assignedBranch || safeBranches[0];
+      if (!branch) {
+        setError('Este usuario no tiene sucursal asignada.');
+        return;
+      }
+      onLogin(branch, stripOperatorSecrets(operator));
     } catch (err) {
       const message = err instanceof Error ? err.message : 'No se pudo iniciar sesión.';
       setError(message);
@@ -142,14 +162,20 @@ export default function Login({
                 </div>
                 <select
                   value={selectedOperatorId}
+                  required
                   onChange={(e) => {
                     setSelectedOperatorId(e.target.value);
                     setSelectedBranchId('');
                     setPassword('');
                     setError('');
                   }}
-                  className="block w-full pl-10 pr-8 py-2 border border-slate-300 rounded-lg text-slate-900 font-semibold focus:ring-2 focus:ring-blue-600 focus:border-blue-600 text-sm bg-white cursor-pointer"
+                  className={`block w-full pl-10 pr-8 py-2 border border-slate-300 rounded-lg font-semibold focus:ring-2 focus:ring-blue-600 focus:border-blue-600 text-sm bg-white cursor-pointer ${
+                    selectedOperatorId ? 'text-slate-900' : 'text-slate-400'
+                  }`}
                 >
+                  <option value="" disabled>
+                    Seleccionar usuario
+                  </option>
                   {safeOperators.map((op) => {
                     const isAdminOp = normalizeRole(op.role) === 'admin';
                     const branchNames = liveOperatorBranchIds(op.branchIds)
