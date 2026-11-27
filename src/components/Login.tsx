@@ -33,7 +33,12 @@ function foldPerson(value: string): string {
 function isSaidOperator(op: Operator): boolean {
   const name = foldPerson(op.name);
   const user = foldPerson(op.username).replace(/\s+/g, '');
-  return name.includes('said') || user === 'said' || user === 'sl';
+  return (
+    op.isMainAdmin === true ||
+    name.includes('said') ||
+    user.includes('said') ||
+    user === 'sl'
+  );
 }
 
 /** Said queda al final; el resto conserva el orden alfabético. */
@@ -51,6 +56,7 @@ export default function Login({
   branches = COMMERCIAL_BRANCHES
 }: LoginProps) {
   const [selectedOperatorId, setSelectedOperatorId] = useState<string>('');
+  const [operatorListOpen, setOperatorListOpen] = useState(false);
   const [selectedBranchId, setSelectedBranchId] = useState<string>('');
   const [password, setPassword] = useState<string>('');
   const [showPassword, setShowPassword] = useState<boolean>(false);
@@ -157,42 +163,52 @@ export default function Login({
               </label>
 
               <div className="relative">
-                <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
-                  <User className="h-4 w-4" />
-                </div>
-                <select
-                  value={selectedOperatorId}
-                  required
-                  onChange={(e) => {
-                    setSelectedOperatorId(e.target.value);
-                    setSelectedBranchId('');
-                    setPassword('');
-                    setError('');
-                  }}
-                  className={`block w-full pl-10 pr-8 py-2 border border-slate-300 rounded-lg font-semibold focus:ring-2 focus:ring-blue-600 focus:border-blue-600 text-sm bg-white cursor-pointer ${
-                    selectedOperatorId ? 'text-slate-900' : 'text-slate-400'
+                <button
+                  type="button"
+                  onClick={() => setOperatorListOpen((open) => !open)}
+                  className={`flex w-full items-center gap-2 pl-10 pr-3 py-2 border border-slate-300 rounded-lg text-sm bg-white cursor-pointer text-left ${
+                    selectedOperator ? 'font-semibold text-slate-900' : 'font-medium text-slate-400'
                   }`}
                 >
-                  <option value="" disabled>
-                    Seleccionar usuario
-                  </option>
-                  {safeOperators.map((op) => {
-                    const isAdminOp = normalizeRole(op.role) === 'admin';
-                    const branchNames = liveOperatorBranchIds(op.branchIds)
-                      .map((id) => getBranchDisplayName(id))
-                      .filter((name) => name && name !== 'Administración');
-                    return (
-                      <option key={op.id} value={op.id}>
-                        {op.name} ({roleLabel(op.role)})
-                        {isAdminOp
+                  <User className="h-4 w-4 absolute left-3.5 text-slate-400" />
+                  {selectedOperator
+                    ? `${selectedOperator.name} (${roleLabel(selectedOperator.role)})`
+                    : 'Seleccionar usuario'}
+                </button>
+                {operatorListOpen && (
+                  <ul className="absolute z-20 mt-1 max-h-60 w-full overflow-y-auto rounded-lg border border-slate-200 bg-white shadow-lg">
+                    {safeOperators.map((op) => {
+                      const isAdminOp = normalizeRole(op.role) === 'admin';
+                      const branchNames = liveOperatorBranchIds(op.branchIds)
+                        .map((id) => getBranchDisplayName(id))
+                        .filter((name) => name && name !== 'Administración');
+                      const label = `${op.name} (${roleLabel(op.role)})${
+                        isAdminOp
                           ? ' — Administración'
                           : branchNames.length
                             ? ` — ${branchNames.join(', ')}`
-                            : ''}
-                      </option>
-                    );
-                  })}
-                </select>
+                            : ''
+                      }`;
+                      return (
+                        <li key={op.id}>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedOperatorId(op.id);
+                              setSelectedBranchId('');
+                              setPassword('');
+                              setError('');
+                              setOperatorListOpen(false);
+                            }}
+                            className="w-full px-3 py-2 text-left text-sm font-semibold text-slate-900 hover:bg-slate-50 cursor-pointer"
+                          >
+                            {label}
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
               </div>
             </div>
 

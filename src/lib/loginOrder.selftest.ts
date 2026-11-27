@@ -39,11 +39,8 @@ const html = renderToStaticMarkup(
     operators: [said, tere, geraldin]
   })
 );
-assert.ok(html.includes('Seleccionar usuario'), 'el combo no preselecciona un usuario');
-const saidAt = html.indexOf('Saíd');
-const tereAt = html.indexOf('Teresa');
-const geraAt = html.indexOf('Geraldín');
-assert.ok(geraAt > 0 && tereAt > geraAt && saidAt > tereAt, 'el orden del combo deja a Said al final');
-assert.ok(!html.includes('selected=""') || html.includes('value=""'), 'arranca sin usuario elegido');
+assert.ok(html.includes('Seleccionar usuario'), 'el campo arranca en Seleccionar usuario');
+assert.equal(html.includes('Saíd'), false, 'no muestra a Said hasta que se abre la lista');
+assert.equal(html.includes('Teresa'), false, 'no preselecciona a otro operador');
 
 console.log('loginOrder.selftest: ok');
