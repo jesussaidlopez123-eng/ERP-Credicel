@@ -167,23 +167,13 @@ export default function Login({
                 >
                   <User className="h-4 w-4 absolute left-3.5 text-slate-400" />
                   {selectedOperator
-                    ? `${selectedOperator.name} (${roleLabel(selectedOperator.role)})`
+                    ? `${selectedOperator.name} · usuario ${selectedOperator.username}`
                     : 'Seleccionar usuario'}
                 </button>
                 {operatorListOpen && (
                   <ul className="mt-1 w-full rounded-lg border border-slate-200 bg-white">
                     {safeOperators.map((op) => {
-                      const isAdminOp = normalizeRole(op.role) === 'admin';
-                      const branchNames = liveOperatorBranchIds(op.branchIds)
-                        .map((id) => getBranchDisplayName(id))
-                        .filter((name) => name && name !== 'Administración');
-                      const label = `${op.name} (${roleLabel(op.role)})${
-                        isAdminOp
-                          ? ' — Administración'
-                          : branchNames.length
-                            ? ` — ${branchNames.join(', ')}`
-                            : ''
-                      }`;
+                      const label = `${op.name} · usuario ${op.username}`;
                       return (
                         <li key={op.id}>
                           <button
