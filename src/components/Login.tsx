@@ -33,12 +33,7 @@ function foldPerson(value: string): string {
 function isSaidOperator(op: Operator): boolean {
   const name = foldPerson(op.name);
   const user = foldPerson(op.username).replace(/\s+/g, '');
-  return (
-    op.isMainAdmin === true ||
-    name.includes('said') ||
-    user.includes('said') ||
-    user === 'sl'
-  );
+  return name.includes('said') || user.includes('said') || user === 'sl';
 }
 
 /** Said queda al final; el resto conserva el orden alfabético. */
@@ -135,9 +130,9 @@ export default function Login({
 
   return (
     <div className="min-h-screen bg-[#f4f6f9] flex items-center justify-center p-3 sm:p-6">
-      <div className="max-w-md w-full bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+      <div className="max-w-md w-full bg-white rounded-2xl shadow-sm border border-slate-200">
         
-        <div className="bg-[#0b3a6e] px-5 py-5 text-center text-white">
+        <div className="bg-[#0b3a6e] px-5 py-5 text-center text-white rounded-t-2xl">
           <div className="flex flex-col items-center space-y-2">
             <div className="px-3 py-1.5 bg-white rounded-lg">
               <Logo size="md" theme="light" />
@@ -176,7 +171,7 @@ export default function Login({
                     : 'Seleccionar usuario'}
                 </button>
                 {operatorListOpen && (
-                  <ul className="absolute z-20 mt-1 max-h-60 w-full overflow-y-auto rounded-lg border border-slate-200 bg-white shadow-lg">
+                  <ul className="mt-1 w-full rounded-lg border border-slate-200 bg-white">
                     {safeOperators.map((op) => {
                       const isAdminOp = normalizeRole(op.role) === 'admin';
                       const branchNames = liveOperatorBranchIds(op.branchIds)
