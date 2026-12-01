@@ -169,6 +169,28 @@ revisar(
   'Aunque falle la cola, el ticket de venta debe bajar el IMEI del catálogo local'
 );
 
+const liveFromSaleMovement = applyLiveCatalog({
+  cloud: [beforeSale],
+  movements: [
+    {
+      id: 'mov-venta-imei',
+      timestamp: '2026-12-01T18:00:00.000Z',
+      type: 'venta',
+      productId: beforeSale.id,
+      productCode: beforeSale.code,
+      productName: beforeSale.name,
+      quantity: -1,
+      operatorName: 'Caja',
+      details: 'Venta POS',
+      imeis: [IMEI_NAV]
+    }
+  ]
+});
+revisar(
+  collectProductImeis(liveFromSaleMovement[0]).length === 0,
+  'Un IMEI vendido en el kardex debe salir del anaquel aunque el ticket no esté en los últimos cargados'
+);
+
 console.log('── 13:02 Doble clic: segunda baja del mismo IMEI no deja stock negativo');
 const twice = removeImeisFromProduct(catalog, [IMEI_SCAN]);
 revisar(twice.stock === 0, 'Un segundo cobro del mismo IMEI no debe alterar el stock ya en 0');

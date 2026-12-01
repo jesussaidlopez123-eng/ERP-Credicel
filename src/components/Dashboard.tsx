@@ -67,6 +67,7 @@ import { isNonInventorySaleItem, restoreBranchForSaleItem } from '../lib/invento
 import {
   addImeisToProduct,
   collectProductImeis,
+  collectSoldImeisFromHistory,
   findImeiOnCatalog,
   imeisEqual,
   inferEquipmentDest,
@@ -415,7 +416,7 @@ export default function Dashboard({
       localPendingInventoryRef.current = prunedLocal;
       syncPendingInventory();
     }
-    const tickets = visibleSales([...localOnlyRef.current.sales, ...salesTicketsRef.current.slice(0, 80)]);
+    const tickets = visibleSales([...localOnlyRef.current.sales, ...salesTicketsRef.current]);
     const kardexWrites = pendingWritesFromUnlistedIngresos({
       cloud: catalog,
       movements: inventoryMovementsRef.current,
@@ -430,6 +431,20 @@ export default function Dashboard({
     });
     setProducts(next);
     scheduleSaveCachedList('products', next);
+    const soldNow = collectSoldImeisFromHistory(tickets, inventoryMovementsRef.current);
+    for (const product of next) {
+      if (!isEquipmentProduct(product)) continue;
+      const cloudProduct = byId.get(product.id);
+      if (!cloudProduct) continue;
+      const removed = collectProductImeis(cloudProduct).filter(
+        (im) => !collectProductImeis(product).some((kept) => imeisEqual(kept, im)) && [...soldNow].some((sold) => imeisEqual(sold, im))
+      );
+      if (removed.length === 0) continue;
+      const key = `sold-off:${product.id}:${removed.slice().sort().join(',')}`;
+      if (kardexHealKeysRef.current.has(key)) continue;
+      kardexHealKeysRef.current.add(key);
+      queueProductWrite(product, cloudProduct);
+    }
     for (const write of kardexWrites) {
       const key = `${write.incoming.id}:${collectProductImeis(write.incoming).slice().sort().join(',')}`;
       if (kardexHealKeysRef.current.has(key)) continue;

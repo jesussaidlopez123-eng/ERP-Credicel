@@ -609,6 +609,9 @@ export function applyLiveCatalog(params: {
   const pending = pruneAbsorbedInventoryWrites(params.cloud, params.pendingWrites || []);
   const overlaid = applyPendingInventoryWrites(params.cloud, [...fromKardex, ...pending]);
   const sold = collectSoldImeis(params.tickets || []);
+  for (const imei of collectSoldImeisFromMovements(params.movements || [])) {
+    if (![...sold].some((existing) => imeisEqual(existing, imei))) sold.add(imei);
+  }
   for (const raw of params.extraSoldImeis || []) {
     const imei = canonicalImei(raw) || normalizeImei(raw);
     if (imei) sold.add(imei);
