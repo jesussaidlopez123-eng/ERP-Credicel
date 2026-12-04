@@ -520,19 +520,18 @@ export default function Dashboard({
     if (!needsCajaFeed) return;
     const unsubSales = subscribeToSales(
       (sales) => {
-        setSalesTickets((prev) => {
-          const fromCloud = keepIfCloudEmpty(sales, prev);
-          const keptPrev = dropAbsentFromLiveWindow(prev, fromCloud, {
-            keepIds: localOnlyRef.current.sales.map((row) => row.id),
-            minLiveCount: LIVE_LIMIT.sales
-          });
-          const next = sortByTimestampDesc(
-            visibleSales(mergeWithLocal(mergeByIdKeep(keptPrev, fromCloud), localOnlyRef.current.sales))
-          );
-          salesTicketsRef.current = next;
-          scheduleSaveCachedList('sales', next);
-          return next;
+        const prev = salesTicketsRef.current;
+        const fromCloud = keepIfCloudEmpty(sales, prev);
+        const keptPrev = dropAbsentFromLiveWindow(prev, fromCloud, {
+          keepIds: localOnlyRef.current.sales.map((row) => row.id),
+          minLiveCount: LIVE_LIMIT.sales
         });
+        const next = sortByTimestampDesc(
+          visibleSales(mergeWithLocal(mergeByIdKeep(keptPrev, fromCloud), localOnlyRef.current.sales))
+        );
+        salesTicketsRef.current = next;
+        setSalesTickets(next);
+        scheduleSaveCachedList('sales', next);
         if (sales.length < LIVE_LIMIT.sales) {
           salesHasMoreRef.current = false;
           setSalesHasMore(false);
@@ -618,11 +617,9 @@ export default function Dashboard({
   useEffect(() => {
     if (activeModule !== 'inventory') return;
     return subscribeToInventoryMovements((movs) => {
-      setInventoryMovements((prev) => {
-        const next = mergeByIdKeep(prev, movs);
-        inventoryMovementsRef.current = next;
-        return next;
-      });
+      const next = mergeByIdKeep(inventoryMovementsRef.current, movs);
+      inventoryMovementsRef.current = next;
+      setInventoryMovements(next);
       if (movs.length < LIVE_LIMIT.movements) setMovementsHasMore(false);
       if (cloudProductsRef.current.length > 0) {
         publishCatalogFromCloud(cloudProductsRef.current);
@@ -711,6 +708,9 @@ export default function Dashboard({
       salesTicketsRef.current = next;
       startTransition(() => setSalesTickets(next));
       scheduleSaveCachedList('sales', next);
+      if (cloudProductsRef.current.length > 0) {
+        publishCatalogFromCloud(cloudProductsRef.current);
+      }
       void rememberCloudHistory({ tickets: extra }).catch((err) =>
         console.warn('[Historial] no se pudo guardar ventas en el equipo:', err)
       );
@@ -1680,6 +1680,7 @@ export default function Dashboard({
     ];
     setSalesTickets((prev) => {
       const next = [enrichedTicket, ...prev.filter((t) => t.id !== enrichedTicket.id)];
+      salesTicketsRef.current = next;
       saveCachedList('sales', next);
       return next;
     });
@@ -1687,7 +1688,11 @@ export default function Dashboard({
     if (session) rememberLastSession(ticket.branchId, session);
 
     if (saleMovements.length > 0) {
-      setInventoryMovements((prev) => [...saleMovements, ...prev]);
+      inventoryMovementsRef.current = [
+        ...saleMovements,
+        ...inventoryMovementsRef.current.filter((row) => !saleMovements.some((mov) => mov.id === row.id))
+      ];
+      setInventoryMovements(inventoryMovementsRef.current);
     }
     setProducts(nextCatalog);
     scheduleSaveCachedList('products', nextCatalog);
