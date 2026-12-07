@@ -22,7 +22,7 @@ export function buildRawBtPlainDataUrl(text: string): string {
 }
 
 export function buildRawBtIntentUrl(text: string): string {
-  return `intent:${encodeURIComponent(String(text || ''))}${INTENT_TAIL}`;
+  return `intent://${encodeURIComponent(String(text || ''))}${INTENT_TAIL}`;
 }
 
 /** RawBT recibe bytes ESC/POS; no rasteriza una hoja en blanco. */
@@ -34,9 +34,9 @@ export function buildRawBtEscPosDataUrl(bytes: Uint8Array): string {
   return `rawbt:data:application/vnd.escpos;base64,${bytesToBase64(bytes)}`;
 }
 
-/** Chrome en tablet no abre rawbt: solo; hay que usar el esquema intent. */
+/** Chrome en tablet no abre rawbt: solo. El enlace válido es intent://…#Intent. */
 export function buildRawBtEscPosIntentUrl(bytes: Uint8Array): string {
-  return `intent:base64,${bytesToBase64(bytes)}${INTENT_TAIL}`;
+  return `intent://base64,${bytesToBase64(bytes)}${INTENT_TAIL}`;
 }
 
 function launchRawBtUrl(url: string): boolean {

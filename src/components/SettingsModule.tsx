@@ -739,7 +739,7 @@ export default function SettingsModule({
             </p>
             {isAndroidPrintHost() ? (
               <p className="text-xs text-amber-950 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 leading-relaxed">
-                En la <strong>tablet de Matriz</strong> no use este modo Windows. Instale <strong>RawBT</strong>, empareje la térmica por Bluetooth y, al cobrar, toque <strong>Imprimir en térmica</strong>. Chrome debe preguntar si abre RawBT: elija siempre sí.
+                En la tablet instale <strong>RawBT</strong>, empareje la SUZWIP por Bluetooth (el nombre suele decir SUZWIP o Bluetooth Printer) y, dentro de RawBT, elija esa impresora en rollo de 58 mm. Al cobrar, toque <strong>Imprimir en térmica</strong>. Chrome debe preguntar si abre RawBT: elija siempre sí.
               </p>
             ) : null}
 

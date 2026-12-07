@@ -478,7 +478,7 @@ export default function TicketReceiptModal({
         <div className="p-3 bg-slate-900 text-white flex flex-col gap-2 shrink-0 no-print border-t border-slate-800">
           {isAndroidPrintHost() ? (
             <p className="text-[10px] text-slate-300 leading-snug">
-              En la tablet hay que tocar <strong className="text-white">Imprimir en térmica</strong>. Chrome abre RawBT (debe estar instalada y la ticketera emparejada). Si el rollo sale vacío, use “como foto”.
+              En la tablet instale RawBT y empareje la SUZWIP por Bluetooth. Toque <strong className="text-white">Imprimir en térmica</strong>. Chrome debe abrir RawBT; si pregunta, elija siempre sí.
             </p>
           ) : null}
           {isAndroidPrintHost() ? (
