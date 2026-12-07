@@ -25,31 +25,27 @@ export function buildRawBtIntentUrl(text: string): string {
   return `intent://${encodeURIComponent(String(text || ''))}${INTENT_TAIL}`;
 }
 
+function rawBtPayload(bytes: Uint8Array): string {
+  return encodeURIComponent(bytesToBase64(bytes));
+}
+
 /** RawBT recibe bytes ESC/POS; no rasteriza una hoja en blanco. */
 export function buildRawBtEscPosUrl(bytes: Uint8Array): string {
-  return `rawbt:base64,${bytesToBase64(bytes)}`;
+  return `rawbt:base64,${rawBtPayload(bytes)}`;
 }
 
 export function buildRawBtEscPosDataUrl(bytes: Uint8Array): string {
-  return `rawbt:data:application/vnd.escpos;base64,${bytesToBase64(bytes)}`;
+  return `rawbt:data:application/vnd.escpos;base64,${rawBtPayload(bytes)}`;
 }
 
-/** Chrome en tablet no abre rawbt: solo. El enlace válido es intent://…#Intent. */
+/** Chrome en la tablet solo entrega el ticket si el enlace es intent:// y el base64 no lleva / ni +. */
 export function buildRawBtEscPosIntentUrl(bytes: Uint8Array): string {
-  return `intent://base64,${bytesToBase64(bytes)}${INTENT_TAIL}`;
+  return `intent://base64,${rawBtPayload(bytes)}${INTENT_TAIL}`;
 }
 
 function launchRawBtUrl(url: string): boolean {
   if (typeof window === 'undefined' || typeof document === 'undefined') return false;
   if (!url || url.length > 500000) return false;
-  try {
-    if (url.startsWith('intent:') || url.startsWith('rawbt:')) {
-      window.location.href = url;
-      return true;
-    }
-  } catch {
-    /* sigue con <a> */
-  }
   const a = document.createElement('a');
   a.href = url;
   a.target = '_self';

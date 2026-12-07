@@ -104,7 +104,10 @@ const intentUrl = buildRawBtEscPosIntentUrl(saleBytes);
 assert.match(intentUrl, /^intent:\/\/base64,/);
 assert.match(intentUrl, /scheme=rawbt/);
 assert.match(intentUrl, /package=ru\.a402d\.rawbtprinter/);
-assert.ok(intentUrl.endsWith('end;') || intentUrl.includes(';end;'));
+const payload = intentUrl.slice('intent://base64,'.length, intentUrl.indexOf('#'));
+assert.ok(payload.length > 0, 'el ticket viaja en el enlace');
+assert.equal(payload.includes('/'), false, 'el base64 no debe partir el enlace de Chrome');
+assert.equal(payload.includes('+'), false, 'el base64 no debe perderse como espacio');
 
 const expense: Expense = {
   id: 'EXP-ABC-1',
