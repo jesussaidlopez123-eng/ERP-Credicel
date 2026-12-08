@@ -55,7 +55,6 @@ import {
 } from '../lib/imeiInventory';
 import {
   accessoryStockAt,
-  accessoryTotalStock,
   addAccessoryStock,
   setAccessoryStock,
   moveAccessoryStock,
@@ -301,13 +300,6 @@ function InventoryModule({
       return imeisAtBranch(p, branchId).length;
     }
     return accessoryStockAt(p, branchId);
-  };
-
-  const getTotalStock = (p: Product): number => {
-    if (isEquipmentProduct(p)) {
-      return collectProductImeis(p).length;
-    }
-    return accessoryTotalStock(p);
   };
 
   const orphanImeiCount = unassignedEquipmentCount(products);
@@ -1642,9 +1634,6 @@ function InventoryModule({
                   Matriz {equipmentAudit.totals['b-matriz']}
                 </span>
                 <span className="px-2 py-0.5 rounded-lg bg-white border border-slate-200 text-[10px] font-extrabold text-slate-800">
-                  Navojoa (cerrada) {equipmentAudit.totals['b-navojoa']}
-                </span>
-                <span className="px-2 py-0.5 rounded-lg bg-white border border-slate-200 text-[10px] font-extrabold text-slate-800">
                   Huatabampo {equipmentAudit.totals['b-huatabampo']}
                 </span>
                 {equipmentAudit.unassigned > 0 && (
@@ -1742,28 +1731,9 @@ function InventoryModule({
                       </div>
                       {activeInventoryTab === 'equipo' && (
                         <span className="text-[9px] font-extrabold text-blue-200 uppercase tracking-wide">
-                          total {equipmentAudit.totals['b-matriz'] + equipmentAudit.totals['b-navojoa'] + equipmentAudit.totals['b-huatabampo']} equipos
+                          total {equipmentAudit.totals['b-matriz'] + equipmentAudit.totals['b-huatabampo']} equipos
                         </span>
                       )}
-                    </div>
-                  </th>
-                  <th className="p-3 text-center w-32 bg-emerald-950">
-                    <div className="flex items-center justify-center gap-1.5">
-                      <span>NAVOJOA (CERRADA)</span>
-                      {activeInventoryTab === 'equipo' && (
-                        <span className="text-amber-300 font-black tabular-nums">{equipmentAudit.totals['b-navojoa']}</span>
-                      )}
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleOpenPrintModalForBranch('b-navojoa');
-                        }}
-                        className="p-1 hover:bg-emerald-800 text-emerald-300 hover:text-amber-300 rounded transition-all cursor-pointer"
-                        title="Imprimir inventario exclusivo de Sucursal Navojoa"
-                      >
-                        <Printer className="w-3.5 h-3.5" />
-                      </button>
                     </div>
                   </th>
                   <th className="p-3 text-center w-32 bg-purple-950 border-r border-slate-800">
@@ -1792,16 +1762,15 @@ function InventoryModule({
               <tbody className="divide-y divide-slate-100 font-medium text-slate-800">
                 {filteredProducts.length === 0 ? (
                   <tr>
-                    <td colSpan={activeInventoryTab === 'equipo' ? 10 : 9} className="p-12 text-center text-slate-400">
+                    <td colSpan={activeInventoryTab === 'equipo' ? 9 : 8} className="p-12 text-center text-slate-400">
                       No hay productos en el inventario de {activeInventoryTab}s.
                     </td>
                   </tr>
                 ) : (
                   filteredProducts.map((p) => {
                     const matrizQty = getBranchStock(p, 'b-matriz');
-                    const navojoaQty = getBranchStock(p, 'b-navojoa');
                     const huatabampoQty = getBranchStock(p, 'b-huatabampo');
-                    const totalQty = getTotalStock(p);
+                    const totalQty = matrizQty + huatabampoQty;
 
                     const isTypeEquipo = (p.inventoryType || (p.category === 'equipo_credito' ? 'equipo' : 'accesorio')) === 'equipo';
 
@@ -1848,8 +1817,8 @@ function InventoryModule({
                               }
 
                               const locLabel = loose.length
-                                ? `MTZ ${grouped['b-matriz'].length} · NAV ${grouped['b-navojoa'].length} · HUA ${grouped['b-huatabampo'].length} · sin sucursal ${loose.length}`
-                                : `MTZ ${grouped['b-matriz'].length} · NAV ${grouped['b-navojoa'].length} · HUA ${grouped['b-huatabampo'].length}`;
+                                ? `MTZ ${grouped['b-matriz'].length} · HUA ${grouped['b-huatabampo'].length} · sin sucursal ${loose.length}`
+                                : `MTZ ${grouped['b-matriz'].length} · HUA ${grouped['b-huatabampo'].length}`;
 
                               if (imeiList.length === 1) {
                                 const isLoose = loose.length === 1;
@@ -1916,15 +1885,6 @@ function InventoryModule({
                             matrizQty < 3 ? 'bg-red-100 text-red-700' : 'bg-blue-100 text-blue-900'
                           }`}>
                             {matrizQty}
-                          </span>
-                        </td>
-
-                        {/* 5. Cantidad Navojoa */}
-                        <td className="p-3 text-center bg-emerald-50/30">
-                          <span className={`inline-block px-2.5 py-1 rounded-md font-black text-xs font-mono ${
-                            navojoaQty < 3 ? 'bg-red-100 text-red-700' : 'bg-emerald-100 text-emerald-900'
-                          }`}>
-                            {navojoaQty}
                           </span>
                         </td>
 
@@ -2344,7 +2304,7 @@ function InventoryModule({
                     className="w-full px-2.5 py-2 border border-slate-300 rounded-xl text-xs font-bold text-slate-900 bg-white"
                   >
                     <option value="">Seleccionar origen…</option>
-                    {ALL_BRANCHES.map(b => {
+                    {ACTIVE_BRANCHES.map(b => {
                       const prod = products.find(p => p.id === transferSelectedProdId);
                       const qtyInB = prod ? getBranchStock(prod, b.id) : 0;
                       return (
@@ -2469,7 +2429,7 @@ function InventoryModule({
                   className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-bold text-slate-900 bg-white"
                 >
                   <option value="">Seleccionar sucursal…</option>
-                  {ALL_BRANCHES.map(b => {
+                  {ACTIVE_BRANCHES.map(b => {
                     const prod = products.find(p => p.id === ajustarSelectedProdId);
                     const qtyInB = prod ? getBranchStock(prod, b.id) : 0;
                     return (
@@ -2895,14 +2855,10 @@ function InventoryModule({
               {/* Stock por Sucursal */}
               <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
                 <span className="text-[10px] font-extrabold text-slate-500 uppercase block">Stock en Sucursales:</span>
-                <div className="grid grid-cols-3 gap-2 text-center">
+                <div className="grid grid-cols-2 gap-2 text-center">
                   <div className="p-1.5 bg-blue-100/50 rounded-lg">
                     <span className="text-[10px] font-bold text-blue-900 block">Matriz</span>
                     <span className="font-black font-mono text-xs text-blue-950">{getBranchStock(infoProduct, 'b-matriz')}</span>
-                  </div>
-                  <div className="p-1.5 bg-emerald-100/50 rounded-lg">
-                    <span className="text-[10px] font-bold text-emerald-900 block">Navojoa</span>
-                    <span className="font-black font-mono text-xs text-emerald-950">{getBranchStock(infoProduct, 'b-navojoa')}</span>
                   </div>
                   <div className="p-1.5 bg-purple-100/50 rounded-lg">
                     <span className="text-[10px] font-bold text-purple-900 block">Huatabampo</span>
