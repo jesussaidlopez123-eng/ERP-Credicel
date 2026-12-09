@@ -220,7 +220,7 @@ const SalesModule = lazy(() => import('./SalesModule'));
 const RepairsModule = lazy(() => import('./RepairsModule'));
 const ExecutiveModule = lazy(() => import('./ExecutiveModule'));
 const SettingsModule = lazy(() => import('./SettingsModule'));
-const CredicelDashboardModule = lazy(() => import('./CredicelDashboardModule'));
+const OpsDashboardModule = lazy(() => import('./OpsDashboardModule'));
 
 interface DashboardProps {
   currentBranch: Branch;
@@ -462,10 +462,19 @@ export default function Dashboard({
     activeModule === 'inventory' ||
     activeModule === 'purchases' ||
     activeModule === 'sales' ||
-    activeModule === 'executive';
-  const needsCajaFeed = activeModule === 'pos' || activeModule === 'sales' || activeModule === 'executive';
+    activeModule === 'executive' ||
+    activeModule === 'credicelDashboard';
+  const needsCajaFeed =
+    activeModule === 'pos' ||
+    activeModule === 'sales' ||
+    activeModule === 'executive' ||
+    activeModule === 'credicelDashboard';
   const needsRepairsFeed =
-    activeModule === 'pos' || activeModule === 'repairs' || activeModule === 'executive' || activeModule === 'sales';
+    activeModule === 'pos' ||
+    activeModule === 'repairs' ||
+    activeModule === 'executive' ||
+    activeModule === 'sales' ||
+    activeModule === 'credicelDashboard';
   const needsAgendaFeed = isAgendaOpen || activeModule === 'credicelDashboard';
 
   const firestoreReadScope = useMemo<FirestoreReadScope>(() => {
@@ -2869,9 +2878,10 @@ export default function Dashboard({
         );
       case 'credicelDashboard':
         return (
-          <CredicelDashboardModule
-            currentOperator={currentOperator}
-            currentBranch={currentBranch}
+          <OpsDashboardModule
+            salesTickets={salesTickets}
+            products={products}
+            repairRecords={repairRecords}
           />
         );
       case 'settings':
@@ -2927,7 +2937,7 @@ export default function Dashboard({
                  activeModule === 'sales' ? 'Ventas y cortes' :
                  activeModule === 'repairs' ? 'Reparaciones' :
                  activeModule === 'executive' ? 'Dirección' :
-                 activeModule === 'credicelDashboard' ? 'Notas' : 'Usuarios'}
+                 activeModule === 'credicelDashboard' ? 'Tablero' : 'Usuarios'}
               </h2>
             </div>
             <span className="hidden sm:inline-flex items-center rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs text-slate-600">

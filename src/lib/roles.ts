@@ -21,7 +21,7 @@ export const ALL_MODULE_IDS: ModuleId[] = [
 ];
 
 export const MODULE_OPTIONS: { id: ModuleId; label: string }[] = [
-  { id: 'credicelDashboard', label: 'Notas' },
+  { id: 'credicelDashboard', label: 'Tablero' },
   { id: 'executive', label: 'Dirección' },
   { id: 'sales', label: 'Ventas y cortes' },
   { id: 'repairs', label: 'Reparaciones' },
