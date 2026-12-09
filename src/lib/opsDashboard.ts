@@ -1,8 +1,8 @@
-import type { Product, RepairRecord, SaleTicket } from '../types';
+import type { CorteXRecord, Expense, Product, RepairRecord, SaleTicket } from '../types';
 import { hasCashTill, normalizeBranchId } from '../data/initialBranches';
 import { accessoryStockAt } from './accessoryInventory';
 import { safeDateIsoKey } from './dateUtils';
-import { isCancelledSaleTicket, isEquipmentProduct } from './imeiInventory';
+import { imeisAtBranch, isCancelledSaleTicket, isEquipmentProduct } from './imeiInventory';
 import { money } from './ids';
 import { classifyExecutiveItem } from './saleClassification';
 import { CASH_TIME_ZONE } from './shiftHours';
@@ -29,6 +29,14 @@ export type OpsSnapshot = {
   oldRepairs: RepairAge[];
   inShop: number;
   avgRepairDays: number | null;
+  expenseTotal: number;
+  netTotal: number;
+  corteCount: number;
+  cashGap: number;
+  phonesOnShelf: number;
+  repairPending: number;
+  cashiers: NameAmount[];
+  report: string[];
   insights: string[];
 };
 
@@ -81,6 +89,8 @@ export function buildOpsSnapshot(params: {
   tickets?: SaleTicket[];
   products?: Product[];
   repairs?: RepairRecord[];
+  expenses?: Expense[];
+  cortes?: CorteXRecord[];
   days?: OpsRange;
   now?: Date;
 }): OpsSnapshot {
@@ -110,6 +120,7 @@ export function buildOpsSnapshot(params: {
   const byCategory = new Map<string, NameAmount>();
   const byPayment = new Map<string, NameAmount>();
   const byBranch = new Map<string, NameAmount>();
+  const byCashier = new Map<string, NameAmount>();
   let salesTotal = 0;
 
   for (const ticket of liveTickets) {
@@ -134,6 +145,11 @@ export function buildOpsSnapshot(params: {
       row.qty += 1;
       byBranch.set(branch, row);
     }
+    const cashierName = (ticket.operatorName || 'Sin cajero').trim();
+    const cashier = byCashier.get(cashierName) || { name: cashierName, total: 0, qty: 0 };
+    cashier.total = money(cashier.total + total);
+    cashier.qty += 1;
+    byCashier.set(cashierName, cashier);
     for (const item of ticket.items || []) {
       const cat = classifyExecutiveItem(item);
       const label =
@@ -192,6 +208,48 @@ export function buildOpsSnapshot(params: {
     ? Math.round(deliveredDays.reduce((sum, days) => sum + days, 0) / deliveredDays.length)
     : null;
 
+  const inRange = (iso: string) => {
+    const day = safeDateIsoKey(iso);
+    return Boolean(day) && day >= start && day <= today;
+  };
+  const expenseTotal = money(
+    (params.expenses || [])
+      .filter((row) => inRange(row.timestamp))
+      .reduce((sum, row) => sum + (Number(row.amount) || 0), 0)
+  );
+  const liveCortes = (params.cortes || []).filter((row) => {
+    if (row.reverted) return false;
+    if (!hasCashTill(row.branchId || row.sucursal_id)) return false;
+    return inRange(row.timestamp);
+  });
+  const cashGap = money(
+    liveCortes.reduce((sum, row) => sum + (Number(row.cashDifference) || 0), 0)
+  );
+  const phonesOnShelf = (params.products || [])
+    .filter((product) => isEquipmentProduct(product))
+    .reduce(
+      (sum, product) => sum + imeisAtBranch(product, 'b-matriz').length + imeisAtBranch(product, 'b-huatabampo').length,
+      0
+    );
+  const repairPending = money(
+    openRepairs.reduce((sum, row) => sum + (Number(row.pendingBalance) || 0), 0)
+  );
+
+  const cashiers = [...byCashier.values()].sort((a, b) => b.total - a.total).slice(0, 6);
+  const bestCashier = cashiers[0];
+  const report = [
+    `En ${days} días la caja registró ${liveTickets.length} tickets por ${money(salesTotal)} pesos. El ticket promedio es ${liveTickets.length ? money(salesTotal / liveTickets.length) : 0}.`,
+    expenseTotal > 0
+      ? `Los gastos cargados suman ${money(expenseTotal)} pesos. Lo que queda después de gastos es ${money(salesTotal - expenseTotal)}.`
+      : 'En este periodo no hay gastos cargados en la pantalla.',
+    liveCortes.length > 0
+      ? `Hay ${liveCortes.length} cortes de Matriz y Huatabampo. La diferencia de efectivo acumulada es ${money(cashGap)} pesos.`
+      : 'Todavía no hay cortes de estas sucursales en el periodo cargado.',
+    `En anaquel hay ${phonesOnShelf} celulares entre Matriz y Huatabampo. En taller hay ${openRepairs.length} equipos y ${money(repairPending)} pesos por cobrar.`,
+    bestCashier
+      ? `${bestCashier.name} es quien más vendió en el periodo: ${bestCashier.qty} tickets y ${money(bestCashier.total)} pesos.`
+      : 'Cuando haya tickets, aquí aparece quién está vendiendo más.'
+  ];
   const hourPoints = [...byHour.entries()].map(([hour, tickets]) => ({
     hour: `${String(hour).padStart(2, '0')}:00`,
     tickets
@@ -210,6 +268,12 @@ export function buildOpsSnapshot(params: {
   }
   if (lowStock.length > 0) {
     insights.push(`${lowStock[0].name} está bajo en Matriz o Huatabampo. Ese accesorio se agota antes que el resto.`);
+  }
+  if (expenseTotal > 0 && salesTotal > 0 && expenseTotal / salesTotal >= 0.15) {
+    insights.push('Los gastos ya pasan del 15% de las ventas. Conviene revisar cuáles se repiten.');
+  }
+  if (Math.abs(cashGap) >= 200 && liveCortes.length > 0) {
+    insights.push('Los cortes del periodo no cuadran el efectivo. Vale la pena revisar el arqueo del día con más diferencia.');
   }
   if (insights.length === 0) {
     insights.push('Con las ventas cargadas, aquí aparecen la hora pico, el producto que más deja y el taller atrasado.');
@@ -230,6 +294,14 @@ export function buildOpsSnapshot(params: {
     oldRepairs,
     inShop: openRepairs.length,
     avgRepairDays,
+    expenseTotal,
+    netTotal: money(salesTotal - expenseTotal),
+    corteCount: liveCortes.length,
+    cashGap,
+    phonesOnShelf,
+    repairPending,
+    cashiers,
+    report,
     insights
   };
 }

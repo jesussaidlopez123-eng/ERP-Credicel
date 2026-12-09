@@ -65,7 +65,9 @@ assert.equal(snap.salesTotal, 200);
 assert.ok(snap.topProducts.some((row) => row.name === 'Mica'));
 assert.ok(snap.lowStock.some((row) => row.name === 'Mica'));
 assert.equal(snap.oldRepairs[0]?.model, 'A16');
-assert.ok(snap.insights.some((line) => line.includes('hora')));
+assert.ok(snap.report[0].includes('200'));
+assert.equal(snap.cashiers[0]?.name, 'Said');
+assert.equal(snap.expenseTotal, 0);
 assert.equal(snap.branches.some((row) => row.name === 'Navojoa'), false);
 
 console.log('opsDashboard self-test ok');

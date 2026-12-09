@@ -2882,6 +2882,8 @@ export default function Dashboard({
             salesTickets={salesTickets}
             products={products}
             repairRecords={repairRecords}
+            expenses={expenses}
+            cortesX={cortesX}
           />
         );
       case 'settings':

@@ -8,13 +8,15 @@ import {
   XAxis,
   YAxis
 } from 'recharts';
-import type { Product, RepairRecord, SaleTicket } from '../types';
+import type { CorteXRecord, Expense, Product, RepairRecord, SaleTicket } from '../types';
 import { buildOpsSnapshot, type OpsRange } from '../lib/opsDashboard';
 
 type Props = {
   salesTickets?: SaleTicket[];
   products?: Product[];
   repairRecords?: RepairRecord[];
+  expenses?: Expense[];
+  cortesX?: CorteXRecord[];
 };
 
 const moneyFmt = (value: number) =>
@@ -25,12 +27,22 @@ const moneyFmt = (value: number) =>
 export default function OpsDashboardModule({
   salesTickets = [],
   products = [],
-  repairRecords = []
+  repairRecords = [],
+  expenses = [],
+  cortesX = []
 }: Props) {
   const [days, setDays] = useState<OpsRange>(14);
   const snap = useMemo(
-    () => buildOpsSnapshot({ tickets: salesTickets, products, repairs: repairRecords, days }),
-    [salesTickets, products, repairRecords, days]
+    () =>
+      buildOpsSnapshot({
+        tickets: salesTickets,
+        products,
+        repairs: repairRecords,
+        expenses,
+        cortes: cortesX,
+        days
+      }),
+    [salesTickets, products, repairRecords, expenses, cortesX, days]
   );
 
   return (
@@ -60,10 +72,19 @@ export default function OpsDashboardModule({
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
         <Kpi label="Ventas" value={moneyFmt(snap.salesTotal)} />
-        <Kpi label="Tickets" value={String(snap.ticketCount)} />
-        <Kpi label="Ticket promedio" value={moneyFmt(snap.averageTicket)} />
-        <Kpi label="En taller" value={String(snap.inShop)} hint={snap.avgRepairDays !== null ? `Entrega en ${snap.avgRepairDays} días` : 'Sin entregas cargadas'} />
+        <Kpi label="Gastos" value={moneyFmt(snap.expenseTotal)} />
+        <Kpi label="Después de gastos" value={moneyFmt(snap.netTotal)} />
+        <Kpi label="Ticket promedio" value={moneyFmt(snap.averageTicket)} hint={`${snap.ticketCount} tickets`} />
       </div>
+
+      <section className="bg-white border border-slate-200 rounded-2xl p-3">
+        <h2 className="text-sm font-semibold text-slate-900">Informe</h2>
+        <ul className="mt-2 space-y-1.5">
+          {snap.report.map((line) => (
+            <li key={line} className="text-sm text-slate-800">{line}</li>
+          ))}
+        </ul>
+      </section>
 
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-2">
         {snap.insights.map((text) => (
@@ -114,6 +135,7 @@ export default function OpsDashboardModule({
           )}
         </ChartCard>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <ListCard title="Cajeros" rows={snap.cashiers} money />
           <ListCard title="Por sucursal" rows={snap.branches} money />
           <ListCard title="Cómo pagan" rows={snap.payments} money />
           <ListCard title="Qué se vende" rows={snap.categories} money />
