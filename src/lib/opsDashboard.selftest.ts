@@ -52,7 +52,8 @@ const product: Product = {
 const snap = buildOpsSnapshot({
   tickets: [
     ticket({}),
-    ticket({ id: 't2', timestamp: '2026-12-07T15:00:00.000Z', branchId: 'b-huatabampo', total: 50, estado: 'CANCELADA' })
+    ticket({ id: 't2', timestamp: '2026-12-07T15:00:00.000Z', branchId: 'b-huatabampo', total: 50, estado: 'CANCELADA' }),
+    ticket({ id: 'nav', timestamp: '2026-12-08T18:30:00.000Z', branchId: 'b-navojoa', total: 999 })
   ],
   products: [product],
   repairs: [repair()],
@@ -68,6 +69,15 @@ assert.equal(snap.oldRepairs[0]?.model, 'A16');
 assert.ok(snap.report[0].includes('200'));
 assert.equal(snap.cashiers[0]?.name, 'Said');
 assert.equal(snap.expenseTotal, 0);
-assert.equal(snap.branches.some((row) => row.name === 'Navojoa'), false);
+assert.equal(snap.duel.some((row) => row.name === 'Navojoa'), false);
+assert.equal(snap.criticalAccessories > 0, true);
+
+const huatabampo = buildOpsSnapshot({
+  tickets: [ticket({})],
+  days: 1,
+  branch: 'b-huatabampo',
+  now: new Date('2026-12-08T20:00:00.000Z')
+});
+assert.equal(huatabampo.ticketCount, 0, 'el filtro de sucursal no mezcla Matriz');
 
 console.log('opsDashboard self-test ok');
