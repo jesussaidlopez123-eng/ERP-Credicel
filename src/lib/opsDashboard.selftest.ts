@@ -68,8 +68,16 @@ assert.ok(snap.lowStock.some((row) => row.name === 'Mica'));
 assert.equal(snap.oldRepairs[0]?.model, 'A16');
 assert.ok(snap.report[0].includes('200'));
 assert.equal(snap.cashiers[0]?.name, 'Said');
+assert.equal(snap.cashiers[0]?.cross, 0);
 assert.equal(snap.expenseTotal, 0);
+assert.equal(snap.ticketCash, 200);
+assert.equal(snap.singleCount, 1);
+assert.equal(snap.multiCount, 0);
+assert.equal(snap.auditGap, 200);
+assert.equal(snap.repairsIn, 1);
+assert.equal(snap.repairsOut, 0);
 assert.equal(snap.duel.some((row) => row.name === 'Navojoa'), false);
+assert.equal(snap.pulse.some((row) => row.name === 'Navojoa'), false);
 assert.equal(snap.criticalAccessories > 0, true);
 
 const huatabampo = buildOpsSnapshot({
@@ -79,5 +87,23 @@ const huatabampo = buildOpsSnapshot({
   now: new Date('2026-12-08T20:00:00.000Z')
 });
 assert.equal(huatabampo.ticketCount, 0, 'el filtro de sucursal no mezcla Matriz');
+
+const crossed = buildOpsSnapshot({
+  tickets: [
+    ticket({
+      id: 'mix',
+      items: [
+        { cartItemId: 'a', product: { id: 'p1', code: 'CA', name: 'Mica', category: 'accesorio', price: 100, stock: 1 }, quantity: 1, unitPrice: 100, totalPrice: 100 },
+        { cartItemId: 'b', product: { id: 'p2', code: 'CB', name: 'Cable', category: 'accesorio', price: 50, stock: 1 }, quantity: 1, unitPrice: 50, totalPrice: 50 }
+      ],
+      total: 150
+    })
+  ],
+  days: 1,
+  now: new Date('2026-12-08T20:00:00.000Z')
+});
+assert.equal(crossed.multiCount, 1);
+assert.equal(crossed.singleCount, 0);
+assert.equal(crossed.cashiers[0]?.cross, 1);
 
 console.log('opsDashboard self-test ok');

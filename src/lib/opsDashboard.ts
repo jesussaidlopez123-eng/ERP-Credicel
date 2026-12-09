@@ -3,8 +3,9 @@ import { hasCashTill, normalizeBranchId } from '../data/initialBranches';
 import { accessoryStockAt } from './accessoryInventory';
 import { safeDateIsoKey } from './dateUtils';
 import { imeisAtBranch, isCancelledSaleTicket, isEquipmentProduct } from './imeiInventory';
+import { expenseCountsAsCashOut } from './historicSale';
 import { money } from './ids';
-import { classifyExecutiveItem } from './saleClassification';
+import { classifyExecutiveItem, paymentBucket } from './saleClassification';
 import { CASH_TIME_ZONE } from './shiftHours';
 
 export type OpsRange = 1 | 7 | 14 | 30;
@@ -12,7 +13,10 @@ export type BranchFilter = 'all' | 'b-matriz' | 'b-huatabampo';
 
 export type DayPoint = { day: string; label: string; total: number; tickets: number; expenses: number };
 export type HourPoint = { hour: string; tickets: number; total: number };
-export type NameAmount = { name: string; total: number; qty: number; extra?: number };
+export type NameAmount = { name: string; total: number; qty: number; extra?: number; cross?: number };
+export type PulseHour = { label: string; tickets: number };
+export type PulseSide = { name: string; open: string; close: string; peak: string; dead: string; hours: PulseHour[]; tickets: number };
+export type DormantItem = { name: string; kind: 'Celular' | 'Accesorio'; units: number; value: number; where: string };
 export type RepairAge = {
   folio: string;
   model: string;
@@ -46,6 +50,20 @@ export type OpsSnapshot = {
   urgentRepairCount: number;
   urgentPending: number;
   phonesSold: number;
+  ticketCash: number;
+  cashExpenseTotal: number;
+  booksCashNet: number;
+  declaredCashNet: number;
+  auditGap: number;
+  singleCount: number;
+  multiCount: number;
+  singleAverage: number;
+  multiAverage: number;
+  repairsIn: number;
+  repairsOut: number;
+  queueDelta: number;
+  pulse: PulseSide[];
+  dormant: DormantItem[];
   salesDelta: number | null;
   netDelta: number | null;
   gapDelta: number | null;
@@ -140,6 +158,32 @@ function delta(current: number, previous: number): number | null {
   return ((current - previous) / Math.abs(previous)) * 100;
 }
 
+function clockMinutes(iso: string): number | null {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return null;
+  const parts = new Intl.DateTimeFormat('en-US', {
+    hour: 'numeric',
+    minute: 'numeric',
+    hourCycle: 'h23',
+    timeZone: CASH_TIME_ZONE
+  }).formatToParts(date);
+  const hour = Number(parts.find((part) => part.type === 'hour')?.value ?? -1);
+  const minute = Number(parts.find((part) => part.type === 'minute')?.value ?? 0);
+  if (hour < 0) return null;
+  return hour * 60 + minute;
+}
+
+function formatMinutes(total: number): string {
+  const rounded = Math.round(total);
+  const hour = Math.floor(rounded / 60);
+  const minute = ((rounded % 60) + 60) % 60;
+  return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+}
+
+function hourLabel(hour: number): string {
+  return `${String(hour).padStart(2, '0')}:00`;
+}
+
 function repairAgeDays(record: RepairRecord, nowMs: number): number | null {
   const start = new Date(record.receivedAtIso || record.receivedAt || '').getTime();
   if (!start || Number.isNaN(start)) return null;
@@ -178,9 +222,11 @@ export function buildOpsSnapshot(params: {
   const cortes = (params.cortes || []).filter((row) => !row.reverted && accepts(row.branchId || row.sucursal_id));
 
   const byDay = new Map<string, DayPoint>();
+  const drawerByDay = new Map<string, number>();
   for (let i = 0; i < days; i += 1) {
     const day = addDays(start, i);
     byDay.set(day, { day, label: shortDay(day), total: 0, tickets: 0, expenses: 0 });
+    drawerByDay.set(day, 0);
   }
   for (const expense of expenses) {
     const day = byDay.get(cashDay(expense.timestamp));
@@ -208,17 +254,35 @@ export function buildOpsSnapshot(params: {
 
   const byProduct = new Map<string, NameAmount>();
   const byPayment = new Map<string, NameAmount>();
-  const byCashier = new Map<string, NameAmount>();
+  const byCashier = new Map<string, NameAmount & { multi: number }>();
   const duel = new Map<string, BranchDuel>(
     watch.map((id) => [id, { name: branchName(id), sales: 0, tickets: 0, average: 0, balancedCortes: 0, cortes: 0 }])
   );
+  const soldIds = new Set<string>();
+  const soldNames = new Set<string>();
+  const pulseDays = new Map<string, Map<string, { first: number; last: number }>>();
+  const pulseHours = new Map<string, Map<number, number>>();
+  for (const id of watch) {
+    pulseDays.set(id, new Map());
+    pulseHours.set(id, new Map());
+  }
 
   let salesTotal = 0;
   let phonesSold = 0;
+  let ticketCash = 0;
+  let singleCount = 0;
+  let multiCount = 0;
+  let singleSum = 0;
+  let multiSum = 0;
   for (const ticket of currentTickets) {
     const total = money(Number(ticket.total) || 0);
     salesTotal += total;
-    const day = byDay.get(cashDay(ticket.timestamp));
+    const dayKey = cashDay(ticket.timestamp);
+    if (paymentBucket(ticket.paymentMethod) === 'cash') {
+      ticketCash = money(ticketCash + total);
+      if (drawerByDay.has(dayKey)) drawerByDay.set(dayKey, money((drawerByDay.get(dayKey) || 0) + total));
+    }
+    const day = byDay.get(dayKey);
     if (day) {
       day.total = money(day.total + total);
       day.tickets += 1;
@@ -229,27 +293,51 @@ export function buildOpsSnapshot(params: {
       hour.tickets += 1;
       hour.total = money(hour.total + total);
     }
-    if (when.weekday >= 0 && when.hour >= 8 && when.hour <= 21) {
-      const cell = heat.get(`${when.weekday}-${when.hour}`);
-      if (cell) cell.tickets += 1;
+    const live = liveBranch(ticket.branchId || ticket.sucursal_id);
+    const minutes = clockMinutes(ticket.timestamp);
+    if (live && minutes !== null) {
+      const hours = pulseHours.get(live);
+      const clockHour = Math.floor(minutes / 60);
+      if (hours) hours.set(clockHour, (hours.get(clockHour) || 0) + 1);
+      const spans = pulseDays.get(live);
+      const span = spans?.get(dayKey);
+      if (spans) {
+        if (!span) spans.set(dayKey, { first: minutes, last: minutes });
+        else {
+          span.first = Math.min(span.first, minutes);
+          span.last = Math.max(span.last, minutes);
+        }
+      }
     }
-    const pay = ticket.paymentMethod || 'Otro';
+    const lines = (ticket.items || []).filter(Boolean).length;
+    if (lines >= 2) {
+      multiCount += 1;
+      multiSum = money(multiSum + total);
+    } else {
+      singleCount += 1;
+      singleSum = money(singleSum + total);
+    }
+    const pay = ticket.paymentMethod || 'Efectivo';
     const payRow = byPayment.get(pay) || { name: pay, total: 0, qty: 0 };
     payRow.total = money(payRow.total + total);
     payRow.qty += 1;
     byPayment.set(pay, payRow);
     const cashierName = (ticket.operatorName || 'Sin cajero').trim();
-    const cashier = byCashier.get(cashierName) || { name: cashierName, total: 0, qty: 0 };
+    const cashier = byCashier.get(cashierName) || { name: cashierName, total: 0, qty: 0, multi: 0 };
     cashier.total = money(cashier.total + total);
     cashier.qty += 1;
+    if (lines >= 2) cashier.multi += 1;
     byCashier.set(cashierName, cashier);
-    const live = liveBranch(ticket.branchId || ticket.sucursal_id);
     const side = live ? duel.get(live) : undefined;
     if (side) {
       side.sales = money(side.sales + total);
       side.tickets += 1;
     }
     for (const item of ticket.items || []) {
+      const productId = (item.product?.id || '').trim().toLowerCase();
+      const productName = (item.product?.name || '').trim().toLowerCase();
+      if (productId) soldIds.add(productId);
+      if (productName) soldNames.add(productName);
       const cat = classifyExecutiveItem(item);
       if (cat !== 'accesorios' && cat !== 'equipos') continue;
       const name = item.product?.name || 'Sin nombre';
@@ -260,7 +348,6 @@ export function buildOpsSnapshot(params: {
       if (cat === 'equipos') {
         const qty = Number(item.quantity) || 1;
         phonesSold += qty;
-        const dayKey = cashDay(ticket.timestamp);
         if (equipByDay.has(dayKey)) equipByDay.set(dayKey, (equipByDay.get(dayKey) || 0) + qty);
       }
     }
@@ -278,8 +365,30 @@ export function buildOpsSnapshot(params: {
     .reduce((sum, row) => sum + (Number(row.amount) || 0), 0);
   const liveCortes = cortes.filter((row) => inWindow(cashDay(row.timestamp), start, today));
   const prevCortes = cortes.filter((row) => inWindow(cashDay(row.timestamp), prevStart, prevEnd));
+  const cashExpenses = expenses.filter(
+    (row) => inWindow(cashDay(row.timestamp), start, today) && expenseCountsAsCashOut(row)
+  );
+  const cashExpenseTotal = money(cashExpenses.reduce((sum, row) => {
+    const amount = Number(row.amount) || 0;
+    const key = cashDay(row.timestamp);
+    if (drawerByDay.has(key)) drawerByDay.set(key, money((drawerByDay.get(key) || 0) - amount));
+    return sum + amount;
+  }, 0));
+  const booksCashNet = money(ticketCash - cashExpenseTotal);
+  const declaredCashNet = money(
+    liveCortes.reduce((sum, row) => sum + (Number(row.cashSales) || 0) - (Number(row.totalExpenses) || 0), 0)
+  );
+  const auditGap = money(booksCashNet - declaredCashNet);
+  const prevTicketCash = previousTickets.reduce(
+    (sum, row) => sum + (paymentBucket(row.paymentMethod) === 'cash' ? Number(row.total) || 0 : 0),
+    0
+  );
+  const prevCashExpenses = expenses
+    .filter((row) => inWindow(cashDay(row.timestamp), prevStart, prevEnd) && expenseCountsAsCashOut(row))
+    .reduce((sum, row) => sum + (Number(row.amount) || 0), 0);
+  const prevDeclared = prevCortes.reduce((sum, row) => sum + (Number(row.cashSales) || 0) - (Number(row.totalExpenses) || 0), 0);
+  const prevAudit = prevTicketCash - prevCashExpenses - prevDeclared;
   const cashGap = money(liveCortes.reduce((sum, row) => sum + (Number(row.cashDifference) || 0), 0));
-  const prevGap = prevCortes.reduce((sum, row) => sum + (Number(row.cashDifference) || 0), 0);
   let balancedCortes = 0;
   for (const corte of liveCortes) {
     const live = liveBranch(corte.branchId || corte.sucursal_id);
@@ -339,13 +448,86 @@ export function buildOpsSnapshot(params: {
   const salesSpark = days === 1 ? hourPoints.map((row) => row.total) : dayPoints.map((row) => row.total);
   const opsSpark = dayPoints.map((row) => equipByDay.get(row.day) || 0);
   const netSpark = dayPoints.map((row) => money(row.total - row.expenses));
-  const gapByDay = new Map<string, number>();
-  for (const corte of liveCortes) {
-    const day = cashDay(corte.timestamp);
-    gapByDay.set(day, (gapByDay.get(day) || 0) + (Number(corte.cashDifference) || 0));
-  }
-  const gapSpark = dayPoints.map((row) => money(gapByDay.get(row.day) || 0));
+  const gapSpark = dayPoints.map((row) => money(drawerByDay.get(row.day) || 0));
   const urgentPending = money(oldRepairs.filter((row) => row.days >= 6).reduce((sum, row) => sum + row.pending, 0));
+  const watchedRepairs = (params.repairs || []).filter((row) => accepts(row.branchId) && row.status !== 'eliminado');
+  const repairsIn = watchedRepairs.filter((row) => inWindow(cashDay(row.receivedAtIso || row.receivedAt), start, today)).length;
+  const repairsOut = watchedRepairs.filter((row) => {
+    if (row.status === 'entregado') return inWindow(cashDay(row.deliveredAtIso || row.deliveredAt || ''), start, today);
+    if (row.status === 'cancelado') return inWindow(cashDay(row.cancelledAt || ''), start, today);
+    return false;
+  }).length;
+  const pulse: PulseSide[] = watch.map((id) => {
+    const spans = [...(pulseDays.get(id)?.values() || [])];
+    const hours = pulseHours.get(id) || new Map<number, number>();
+    const tickets = [...hours.values()].reduce((sum, count) => sum + count, 0);
+    if (!spans.length) {
+      return { name: branchName(id), open: '—', close: '—', peak: 'Sin tickets', dead: 'Sin tickets', hours: [], tickets: 0 };
+    }
+    const openAvg = spans.reduce((sum, span) => sum + span.first, 0) / spans.length;
+    const closeAvg = spans.reduce((sum, span) => sum + span.last, 0) / spans.length;
+    const from = Math.floor(openAvg / 60);
+    const to = Math.floor(closeAvg / 60);
+    const band = [];
+    for (let hour = from; hour <= to; hour += 1) band.push({ label: hourLabel(hour), tickets: hours.get(hour) || 0 });
+    const peakCount = Math.max(0, ...band.map((row) => row.tickets));
+    const peak = band.filter((row) => row.tickets === peakCount && peakCount > 0).map((row) => row.label);
+    const dead = band.filter((row) => row.tickets === 0).map((row) => row.label);
+    return {
+      name: branchName(id),
+      open: formatMinutes(openAvg),
+      close: formatMinutes(closeAvg),
+      peak: peak.length ? peak.join(', ') : 'Sin pico',
+      dead: dead.length ? dead.join(', ') : 'Ninguna',
+      hours: band,
+      tickets
+    };
+  });
+  const wasSold = (product: Product) => {
+    const id = (product.id || '').trim().toLowerCase();
+    const name = (product.name || '').trim().toLowerCase();
+    return (id && soldIds.has(id)) || (name && soldNames.has(name));
+  };
+  const dormant: DormantItem[] = [];
+  for (const product of params.products || []) {
+    if (wasSold(product)) continue;
+    if (isEquipmentProduct(product)) {
+      const parts: string[] = [];
+      let units = 0;
+      for (const id of watch) {
+        const count = imeisAtBranch(product, id).length;
+        if (!count) continue;
+        units += count;
+        parts.push(`${branchName(id)} ${count}`);
+      }
+      if (!units) continue;
+      dormant.push({
+        name: product.name,
+        kind: 'Celular',
+        units,
+        value: Number(product.price) > 0 ? money(units * Number(product.price)) : 0,
+        where: parts.join(' · ')
+      });
+      continue;
+    }
+    if (!isAccessoryProduct(product)) continue;
+    const matriz = branch === 'b-huatabampo' ? 0 : accessoryStockAt(product, 'b-matriz');
+    const hua = branch === 'b-matriz' ? 0 : accessoryStockAt(product, 'b-huatabampo');
+    const units = matriz + hua;
+    if (units <= 0) continue;
+    const where = [
+      branch !== 'b-huatabampo' && matriz ? `Matriz ${matriz}` : '',
+      branch !== 'b-matriz' && hua ? `Huatabampo ${hua}` : ''
+    ].filter(Boolean).join(' · ');
+    dormant.push({
+      name: product.name,
+      kind: 'Accesorio',
+      units,
+      value: Number(product.price) > 0 ? money(units * Number(product.price)) : 0,
+      where
+    });
+  }
+  dormant.sort((a, b) => b.value - a.value || b.units - a.units);
 
   const topCashier = [...byCashier.values()].sort((a, b) => b.total - a.total)[0];
   const report = [
@@ -379,9 +561,23 @@ export function buildOpsSnapshot(params: {
     urgentRepairCount: oldRepairs.filter((row) => row.days >= 6).length,
     urgentPending,
     phonesSold,
+    ticketCash,
+    cashExpenseTotal,
+    booksCashNet,
+    declaredCashNet,
+    auditGap,
+    singleCount,
+    multiCount,
+    singleAverage: singleCount ? money(singleSum / singleCount) : 0,
+    multiAverage: multiCount ? money(multiSum / multiCount) : 0,
+    repairsIn,
+    repairsOut,
+    queueDelta: repairsIn - repairsOut,
+    pulse,
+    dormant,
     salesDelta: delta(salesTotal, prevSales),
     netDelta: delta(salesTotal - expenseTotal, prevSales - prevExpenses),
-    gapDelta: delta(cashGap, prevGap),
+    gapDelta: delta(auditGap, prevAudit),
     shelfDelta: delta(phonesSold, prevPhonesSold),
     salesSpark,
     compareSeries,
@@ -396,9 +592,12 @@ export function buildOpsSnapshot(params: {
     payments: [...byPayment.values()].sort((a, b) => b.total - a.total),
     duel: [...duel.values()],
     topProducts: [...byProduct.values()].sort((a, b) => b.total - a.total).slice(0, 8),
-    cashiers: [...byCashier.values()].sort((a, b) => b.total - a.total).slice(0, 6).map((row) => ({
-      ...row,
-      extra: row.qty ? money(row.total / row.qty) : 0
+    cashiers: [...byCashier.values()].sort((a, b) => b.total - a.total).slice(0, 8).map((row) => ({
+      name: row.name,
+      total: row.total,
+      qty: row.qty,
+      extra: row.qty ? money(row.total / row.qty) : 0,
+      cross: row.qty ? row.multi / row.qty : 0
     })),
     lowStock,
     oldRepairs,
