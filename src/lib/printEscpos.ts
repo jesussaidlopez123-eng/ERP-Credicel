@@ -2,7 +2,6 @@ import { bytesToBase64, utf8ToBase64 } from './escpos';
 import { isAndroidPrintHost, isRestrictedPrintHost } from './printWindow';
 
 const RAWBT_PACKAGE = 'ru.a402d.rawbtprinter';
-const INTENT_TAIL = `#Intent;scheme=rawbt;package=${RAWBT_PACKAGE};end;`;
 
 export type ThermalPrintChannel = 'rawbt' | 'image';
 
@@ -21,17 +20,19 @@ export function buildRawBtPlainDataUrl(text: string): string {
   return `rawbt:data:text/plain;base64,${utf8ToBase64(String(text || ''))}`;
 }
 
+/** Texto UTF-8 por ACTION_SEND. RawBT lo imprime con la codificación ya configurada. */
 export function buildRawBtIntentUrl(text: string): string {
-  return `intent:${encodeURIComponent(String(text || ''))}${INTENT_TAIL}`;
+  const body = encodeURIComponent(String(text || ''));
+  return `intent:#Intent;action=android.intent.action.SEND;type=text/plain;package=${RAWBT_PACKAGE};S.android.intent.extra.TEXT=${body};end;`;
 }
 
 /**
- * Formato de rawbt.ru: `intent:base64,DATOS#Intent;scheme=rawbt;...;end;`
- * Sin `//`: Chrome parte el base64 en la primera `/`.
- * Sin encodeURIComponent: RawBT no descifra `%2B` ni `%2F` y el ticket no sale.
+ * Bytes en un extra, no en la ruta. `intent:base64,/` hace que Chrome muestre error
+ * y tape la caja. RawBT lee `base64,...` en ru.a402d.rawbtprinter.extra.DATA.
  */
 export function buildRawBtEscPosIntentUrl(bytes: Uint8Array): string {
-  return `intent:base64,${bytesToBase64(bytes)}${INTENT_TAIL}`;
+  const data = encodeURIComponent(`base64,${bytesToBase64(bytes)}`);
+  return `intent:#Intent;action=ru.a402d.rawbtprinter.action.PRINT_RAWBT;package=${RAWBT_PACKAGE};S.ru.a402d.rawbtprinter.extra.DATA=${data};end;`;
 }
 
 /** RawBT recibe bytes ESC/POS; no rasteriza una hoja en blanco. */
@@ -44,9 +45,14 @@ export function buildRawBtEscPosDataUrl(bytes: Uint8Array): string {
 }
 
 function launchRawBtUrl(url: string): boolean {
-  if (typeof window === 'undefined') return false;
+  if (typeof window === 'undefined' || typeof document === 'undefined') return false;
   if (!url || url.length > 500000) return false;
-  window.location.href = url;
+  const a = document.createElement('a');
+  a.href = url;
+  a.style.display = 'none';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
   return true;
 }
 
@@ -61,9 +67,7 @@ export function openRawBtEscPos(bytes: Uint8Array): boolean {
 export function openRawBtText(text: string): boolean {
   const body = String(text || '');
   if (!body.trim()) return false;
-  if (launchRawBtUrl(buildRawBtIntentUrl(body))) return true;
-  if (launchRawBtUrl(buildRawBtTextUrl(body))) return true;
-  return launchRawBtUrl(buildRawBtPlainDataUrl(body));
+  return launchRawBtUrl(buildRawBtIntentUrl(body));
 }
 
 export async function printThermalTicket(
@@ -74,8 +78,8 @@ export async function printThermalTicket(
   if (typeof window === 'undefined') return 'image';
 
   if (prefersEscPosText()) {
-    if (escPos && escPos.length && openRawBtEscPos(escPos)) return 'rawbt';
     if (openRawBtText(plainText)) return 'rawbt';
+    if (escPos && escPos.length && openRawBtEscPos(escPos)) return 'rawbt';
   }
 
   imageFallback?.();

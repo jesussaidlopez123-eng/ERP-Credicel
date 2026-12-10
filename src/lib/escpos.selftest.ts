@@ -11,6 +11,7 @@ import {
 import {
   buildRawBtEscPosIntentUrl,
   buildRawBtEscPosUrl,
+  buildRawBtIntentUrl,
   buildRawBtTextUrl,
   prefersEscPosText
 } from './printEscpos.ts';
@@ -101,13 +102,14 @@ const escUrl = buildRawBtEscPosUrl(saleBytes);
 assert.match(escUrl, /^rawbt:base64,/);
 assert.ok(!escUrl.includes('%1B'), 'bytes en base64, no URL-encoded');
 const intentUrl = buildRawBtEscPosIntentUrl(saleBytes);
-assert.match(intentUrl, /^intent:base64,/);
-assert.equal(intentUrl.startsWith('intent://'), false, 'intent:// parte el base64 en la primera barra');
-assert.match(intentUrl, /#Intent;scheme=rawbt;package=ru\.a402d\.rawbtprinter;end;/);
-const payload = intentUrl.slice('intent:base64,'.length, intentUrl.indexOf('#Intent;'));
-assert.equal(payload, bytesToBase64(saleBytes), 'RawBT recibe el base64 crudo');
-assert.equal(payload.includes('%2F'), false);
-assert.equal(payload.includes('%2B'), false);
+assert.match(intentUrl, /^intent:#Intent;action=ru\.a402d\.rawbtprinter\.action\.PRINT_RAWBT;/);
+assert.equal(intentUrl.includes('intent:base64,'), false, 'el base64 no va en la ruta: Chrome muestra error');
+assert.match(intentUrl, /package=ru\.a402d\.rawbtprinter/);
+assert.match(intentUrl, /S\.ru\.a402d\.rawbtprinter\.extra\.DATA=/);
+const textUrl = buildRawBtIntentUrl(saleText);
+assert.match(textUrl, /action=android\.intent\.action\.SEND/);
+assert.match(textUrl, /CREDI%20CEL/);
+assert.equal(textUrl.includes('\n'), false, 'el salto de línea no puede romper el enlace');
 
 const expense: Expense = {
   id: 'EXP-ABC-1',

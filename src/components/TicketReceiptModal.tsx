@@ -6,7 +6,7 @@ import {
   ArrowRight
 } from 'lucide-react';
 import { isAndroidPrintHost, isRestrictedPrintHost, printThermalFromElement } from '../lib/printWindow';
-import { buildRawBtEscPosIntentUrl, printThermalTicket } from '../lib/printEscpos';
+import { buildRawBtIntentUrl, printThermalTicket } from '../lib/printEscpos';
 import { buildSaleTicketEscPos, buildSaleTicketPlainText } from '../lib/escposTickets';
 import { SaleTicket, Branch } from '../types';
 import { formatMoney, ticketFolioLabel } from '../lib/ids';
@@ -87,7 +87,7 @@ export default function TicketReceiptModal({
 
   const thermalHref =
     ticket && isAndroidPrintHost()
-      ? buildRawBtEscPosIntentUrl(buildSaleTicketEscPos(ticket, currentBranch))
+      ? buildRawBtIntentUrl(buildSaleTicketPlainText(ticket, currentBranch))
       : '';
 
   const printAsImage = () => {
