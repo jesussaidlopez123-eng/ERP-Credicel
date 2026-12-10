@@ -1,6 +1,6 @@
 import { initializeApp, getApps, getApp } from 'firebase/app';
 import { getAuth } from 'firebase/auth';
-import { getFunctions } from 'firebase/functions';
+import { getFunctions, httpsCallable } from 'firebase/functions';
 import {
   getFirestore,
   initializeFirestore,
@@ -1949,14 +1949,9 @@ export async function saveOperatorToFirestore(operator: Operator) {
   }
 }
 
-export async function deleteOperatorFromFirestore(operatorId: string) {
-  try {
-    const docRef = doc(db, OPERATORS_COLLECTION, operatorId);
-    await setDoc(docRef, { removedAt: new Date().toISOString() }, { merge: true });
-  } catch (err) {
-    console.error('[Firestore] Error deleting operator:', err);
-    throw err;
-  }
+export async function deleteOperatorFromFirestore(operatorId: string, username?: string) {
+  const call = httpsCallable(cloudFunctions, 'revokeOperatorAccess');
+  await call({ operatorId, username: String(username || '').trim() });
 }
 
 // ----------------------------------------------------

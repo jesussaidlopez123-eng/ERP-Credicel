@@ -4,8 +4,13 @@ service firebase.storage {
     function signedIn() {
       return request.auth != null;
     }
-    function isManager() {
+    function notRevoked() {
       return signedIn()
+        && !firestore.exists(/databases/ai-studio-erpposmultisucur-e55719b2-0519-4116-8707-50042acb7fc7/documents/revokedAuth/$(request.auth.uid));
+    }
+
+    function isManager() {
+      return notRevoked()
         && request.auth.token.pos == true
         && request.auth.token.role in ['admin', 'manager'];
     }

@@ -212,6 +212,74 @@ function callerIsAdmin(context: functions.https.CallableContext): boolean {
   return token.pos === true && token.role === 'admin';
 }
 
+type OperatorRow = {
+  id: string;
+  role?: string;
+  branchIds?: string[];
+  username?: string;
+  removedAt?: string;
+};
+
+function isRemovedRow(row: { removedAt?: string } | null | undefined): boolean {
+  return Boolean(String(row?.removedAt || '').trim());
+}
+
+async function operatorsMatchingUsername(username: string): Promise<OperatorRow[]> {
+  const wanted = normalizeUsername(username);
+  if (!wanted) return [];
+  const ops = await resolveDb().collection('operators').get();
+  const rows: OperatorRow[] = [];
+  ops.forEach((docSnap) => {
+    const data = docSnap.data() as Omit<OperatorRow, 'id'>;
+    if (normalizeUsername(String(data.username || '')) !== wanted) return;
+    rows.push({ id: docSnap.id, ...data });
+  });
+  return rows;
+}
+
+async function findCallerOperator(context: functions.https.CallableContext): Promise<OperatorRow | null> {
+  if (!context.auth) return null;
+  const db = resolveDb();
+  const operatorId = String((context.auth.token as { operatorId?: string }).operatorId || '').trim();
+  if (operatorId) {
+    const snap = await db.collection('operators').doc(operatorId).get();
+    if (snap.exists) return { id: snap.id, ...(snap.data() as Omit<OperatorRow, 'id'>) };
+  }
+  const email = String(context.auth.token.email || '').toLowerCase();
+  const matches = await operatorsMatchingUsername(email.split('@')[0] || '');
+  return matches.find((row) => !isRemovedRow(row)) || matches[0] || null;
+}
+
+async function assertCallerActive(context: functions.https.CallableContext): Promise<void> {
+  if (!context.auth) {
+    throw new functions.https.HttpsError('unauthenticated', 'Inicia sesión.');
+  }
+  const revoked = await resolveDb().collection('revokedAuth').doc(context.auth.uid).get();
+  if (revoked.exists || isRemovedRow(await findCallerOperator(context))) {
+    throw new functions.https.HttpsError('permission-denied', 'Esta cuenta ya no tiene acceso.');
+  }
+}
+
+async function assertActiveAdmin(context: functions.https.CallableContext): Promise<void> {
+  if (!callerIsAdmin(context)) {
+    throw new functions.https.HttpsError('permission-denied', 'Solo un administrador puede hacer esto.');
+  }
+  await assertCallerActive(context);
+}
+
+async function revokeAuthUser(
+  uid: string,
+  meta: { operatorId: string; username: string; email: string }
+): Promise<void> {
+  await admin.auth().setCustomUserClaims(uid, { pos: false });
+  await admin.auth().revokeRefreshTokens(uid);
+  await admin.auth().updateUser(uid, { disabled: true });
+  await resolveDb().collection('revokedAuth').doc(uid).set({
+    ...meta,
+    at: new Date().toISOString()
+  });
+}
+
 function normalizeUsername(username: string): string {
   return String(username || '')
     .trim()
@@ -243,10 +311,12 @@ async function upsertAuthUser(
 ): Promise<string> {
   try {
     const existing = await admin.auth().getUserByEmail(email);
-    if (password) {
-      await admin.auth().updateUser(existing.uid, { password });
-    }
+    await admin.auth().updateUser(existing.uid, {
+      ...(password ? { password } : {}),
+      disabled: false
+    });
     await admin.auth().setCustomUserClaims(existing.uid, claims);
+    await resolveDb().collection('revokedAuth').doc(existing.uid).delete();
     return existing.uid;
   } catch (err) {
     const code = String((err as { code?: string }).code || '');
@@ -292,17 +362,16 @@ export const refreshMyAccess = functions.https.onCall(async (_data, context) => 
   }
   const email = String(context.auth.token.email || '').toLowerCase();
   const username = email.split('@')[0];
-  const db = resolveDb();
-  const ops = await db.collection('operators').get();
-  let match: { id: string; role?: string; branchIds?: string[]; username?: string; removedAt?: string } | null =
-    null;
-  ops.forEach((docSnap) => {
-    const data = docSnap.data() as { username?: string; role?: string; branchIds?: string[]; removedAt?: string };
-    if (String(data.username || '').toLowerCase() !== username) return;
-    if (String(data.removedAt || '').trim()) return;
-    match = { id: docSnap.id, ...data };
-  });
+  const matches = await operatorsMatchingUsername(username);
+  const match = matches.find((row) => !isRemovedRow(row)) || null;
   if (!match) {
+    if (matches.some((row) => isRemovedRow(row))) {
+      await revokeAuthUser(context.auth.uid, {
+        operatorId: matches[0]?.id || '',
+        username,
+        email
+      });
+    }
     throw new functions.https.HttpsError(
       'permission-denied',
       'Este correo no está en la lista de operadores.'
@@ -321,12 +390,7 @@ export const refreshMyAccess = functions.https.onCall(async (_data, context) => 
 });
 
 export const createOperatorAccount = functions.https.onCall(async (data, context) => {
-  if (!callerIsAdmin(context)) {
-    throw new functions.https.HttpsError(
-      'permission-denied',
-      'Solo un administrador puede crear cuentas.'
-    );
-  }
+  await assertActiveAdmin(context);
   const username = normalizeUsername(String(data?.username || ''));
   const password = String(data?.password || '').trim();
   if (!username) {
@@ -362,13 +426,57 @@ export const setOperatorPassword = functions.https.onCall(async (data, context) 
   }
   const email = operatorEmail(username);
   const selfEmail = String(context.auth.token.email || '').toLowerCase();
-  if (email !== selfEmail && !callerIsAdmin(context)) {
-    throw new functions.https.HttpsError(
-      'permission-denied',
-      'Solo un administrador puede cambiar la clave de otro usuario.'
-    );
+  if (email !== selfEmail) {
+    await assertActiveAdmin(context);
+  } else {
+    await assertCallerActive(context);
+  }
+  const matches = await operatorsMatchingUsername(username);
+  if (!matches.some((row) => !isRemovedRow(row)) && matches.some((row) => isRemovedRow(row))) {
+    throw new functions.https.HttpsError('failed-precondition', 'Esta cuenta fue dada de baja.');
   }
   const user = await admin.auth().getUserByEmail(email);
   await admin.auth().updateUser(user.uid, { password });
+  return { ok: true };
+});
+
+export const revokeOperatorAccess = functions.https.onCall(async (data, context) => {
+  await assertActiveAdmin(context);
+  const operatorId = String(data?.operatorId || '').trim();
+  const hinted = normalizeUsername(String(data?.username || ''));
+  if (!operatorId && !hinted) {
+    throw new functions.https.HttpsError('invalid-argument', 'Falta el usuario a dar de baja.');
+  }
+  const db = resolveDb();
+  let username = hinted;
+  let removedId = operatorId;
+  if (operatorId) {
+    const snap = await db.collection('operators').doc(operatorId).get();
+    if (snap.exists) {
+      const row = snap.data() as { username?: string };
+      username = normalizeUsername(String(row.username || hinted));
+      removedId = snap.id;
+      await snap.ref.set({ removedAt: new Date().toISOString() }, { merge: true });
+    }
+  }
+  if (!username) {
+    throw new functions.https.HttpsError('invalid-argument', 'Ese usuario no tiene nombre de acceso.');
+  }
+  const email = operatorEmail(username);
+  try {
+    const user = await admin.auth().getUserByEmail(email);
+    await revokeAuthUser(user.uid, { operatorId: removedId, username, email });
+  } catch (err) {
+    const code = String((err as { code?: string }).code || '');
+    if (code !== 'auth/user-not-found') throw err;
+  }
+  if (!operatorId) {
+    const matches = await operatorsMatchingUsername(username);
+    await Promise.all(
+      matches.map((row) =>
+        db.collection('operators').doc(row.id).set({ removedAt: new Date().toISOString() }, { merge: true })
+      )
+    );
+  }
   return { ok: true };
 });

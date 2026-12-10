@@ -191,13 +191,19 @@ export default function App() {
     saveStoredOperators(sanitized);
 
     // 1. Permanently delete removed operators from Firestore
+    const failed: typeof deletedOperators = [];
     for (const delOp of deletedOperators) {
       try {
-        await deleteOperatorFromFirestore(delOp.id);
-        console.log(`[Firestore] Deleted operator ${delOp.id} (${delOp.username})`);
+        await deleteOperatorFromFirestore(delOp.id, delOp.username);
       } catch (err) {
         console.error(`[Firestore] Error deleting operator ${delOp.id}:`, err);
+        failed.push(delOp);
       }
+    }
+    if (failed.length) {
+      const restored = [...sanitized, ...failed];
+      setOperators(restored);
+      saveStoredOperators(restored);
     }
 
     // 2. Save created or modified operators to Firestore
