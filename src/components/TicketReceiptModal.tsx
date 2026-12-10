@@ -6,7 +6,7 @@ import {
   ArrowRight
 } from 'lucide-react';
 import { isAndroidPrintHost, isRestrictedPrintHost, printThermalFromElement } from '../lib/printWindow';
-import { printThermalTicket } from '../lib/printEscpos';
+import { buildRawBtEscPosIntentUrl, printThermalTicket } from '../lib/printEscpos';
 import { buildSaleTicketEscPos, buildSaleTicketPlainText } from '../lib/escposTickets';
 import { SaleTicket, Branch } from '../types';
 import { formatMoney, ticketFolioLabel } from '../lib/ids';
@@ -84,6 +84,11 @@ export default function TicketReceiptModal({
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
+
+  const thermalHref =
+    ticket && isAndroidPrintHost()
+      ? buildRawBtEscPosIntentUrl(buildSaleTicketEscPos(ticket, currentBranch))
+      : '';
 
   const printAsImage = () => {
     printThermalFromElement('thermal-receipt-container', ticket ? `Ticket ${ticketFolioLabel(ticket)}` : 'Ticket CREDI CEL');
@@ -483,15 +488,15 @@ export default function TicketReceiptModal({
           ) : null}
           {isAndroidPrintHost() ? (
             <>
-              <button
-                type="button"
-                onClick={() => void handlePrint()}
+              <a
+                href={thermalHref}
+                onClick={() => setHasPrinted(true)}
                 className="w-full flex items-center justify-center gap-1.5 px-5 py-3 bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-black rounded-xl shadow-md transition-all cursor-pointer"
                 title="Mandar este ticket a RawBT y a la térmica"
               >
                 <Printer className="w-4 h-4 text-white" />
                 <span>Imprimir en térmica</span>
-              </button>
+              </a>
               <div className="flex items-center justify-between gap-2">
                 <button
                   type="button"

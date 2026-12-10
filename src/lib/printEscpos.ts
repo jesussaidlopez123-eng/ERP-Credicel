@@ -22,37 +22,31 @@ export function buildRawBtPlainDataUrl(text: string): string {
 }
 
 export function buildRawBtIntentUrl(text: string): string {
-  return `intent://${encodeURIComponent(String(text || ''))}${INTENT_TAIL}`;
+  return `intent:${encodeURIComponent(String(text || ''))}${INTENT_TAIL}`;
 }
 
-function rawBtPayload(bytes: Uint8Array): string {
-  return encodeURIComponent(bytesToBase64(bytes));
+/**
+ * Formato de rawbt.ru: `intent:base64,DATOS#Intent;scheme=rawbt;...;end;`
+ * Sin `//`: Chrome parte el base64 en la primera `/`.
+ * Sin encodeURIComponent: RawBT no descifra `%2B` ni `%2F` y el ticket no sale.
+ */
+export function buildRawBtEscPosIntentUrl(bytes: Uint8Array): string {
+  return `intent:base64,${bytesToBase64(bytes)}${INTENT_TAIL}`;
 }
 
 /** RawBT recibe bytes ESC/POS; no rasteriza una hoja en blanco. */
 export function buildRawBtEscPosUrl(bytes: Uint8Array): string {
-  return `rawbt:base64,${rawBtPayload(bytes)}`;
+  return `rawbt:base64,${bytesToBase64(bytes)}`;
 }
 
 export function buildRawBtEscPosDataUrl(bytes: Uint8Array): string {
-  return `rawbt:data:application/vnd.escpos;base64,${rawBtPayload(bytes)}`;
-}
-
-/** Chrome en la tablet solo entrega el ticket si el enlace es intent:// y el base64 no lleva / ni +. */
-export function buildRawBtEscPosIntentUrl(bytes: Uint8Array): string {
-  return `intent://base64,${rawBtPayload(bytes)}${INTENT_TAIL}`;
+  return `rawbt:data:application/vnd.escpos;base64,${bytesToBase64(bytes)}`;
 }
 
 function launchRawBtUrl(url: string): boolean {
-  if (typeof window === 'undefined' || typeof document === 'undefined') return false;
+  if (typeof window === 'undefined') return false;
   if (!url || url.length > 500000) return false;
-  const a = document.createElement('a');
-  a.href = url;
-  a.target = '_self';
-  a.style.display = 'none';
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
+  window.location.href = url;
   return true;
 }
 

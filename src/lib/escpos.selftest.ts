@@ -101,13 +101,13 @@ const escUrl = buildRawBtEscPosUrl(saleBytes);
 assert.match(escUrl, /^rawbt:base64,/);
 assert.ok(!escUrl.includes('%1B'), 'bytes en base64, no URL-encoded');
 const intentUrl = buildRawBtEscPosIntentUrl(saleBytes);
-assert.match(intentUrl, /^intent:\/\/base64,/);
-assert.match(intentUrl, /scheme=rawbt/);
-assert.match(intentUrl, /package=ru\.a402d\.rawbtprinter/);
-const payload = intentUrl.slice('intent://base64,'.length, intentUrl.indexOf('#'));
-assert.ok(payload.length > 0, 'el ticket viaja en el enlace');
-assert.equal(payload.includes('/'), false, 'el base64 no debe partir el enlace de Chrome');
-assert.equal(payload.includes('+'), false, 'el base64 no debe perderse como espacio');
+assert.match(intentUrl, /^intent:base64,/);
+assert.equal(intentUrl.startsWith('intent://'), false, 'intent:// parte el base64 en la primera barra');
+assert.match(intentUrl, /#Intent;scheme=rawbt;package=ru\.a402d\.rawbtprinter;end;/);
+const payload = intentUrl.slice('intent:base64,'.length, intentUrl.indexOf('#Intent;'));
+assert.equal(payload, bytesToBase64(saleBytes), 'RawBT recibe el base64 crudo');
+assert.equal(payload.includes('%2F'), false);
+assert.equal(payload.includes('%2B'), false);
 
 const expense: Expense = {
   id: 'EXP-ABC-1',
