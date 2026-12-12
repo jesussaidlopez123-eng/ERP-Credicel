@@ -20,19 +20,17 @@ export function buildRawBtPlainDataUrl(text: string): string {
   return `rawbt:data:text/plain;base64,${utf8ToBase64(String(text || ''))}`;
 }
 
-/** Texto UTF-8 por ACTION_SEND. RawBT lo imprime con la codificación ya configurada. */
+/** Texto que RawBT imprime. Chrome arma rawbt:TEXTO y abre la app. */
 export function buildRawBtIntentUrl(text: string): string {
-  const body = encodeURIComponent(String(text || ''));
-  return `intent:#Intent;action=android.intent.action.SEND;type=text/plain;package=${RAWBT_PACKAGE};S.android.intent.extra.TEXT=${body};end;`;
+  return `intent:${encodeURIComponent(String(text || ''))}#Intent;scheme=rawbt;package=${RAWBT_PACKAGE};end;`;
 }
 
 /**
- * Bytes en un extra, no en la ruta. `intent:base64,/` hace que Chrome muestre error
- * y tape la caja. RawBT lee `base64,...` en ru.a402d.rawbtprinter.extra.DATA.
+ * ESC/POS. El base64 va codificado: si lleva / o + sueltos, Chrome muestra error
+ * y el ticket no sale. Al abrir, RawBT recibe rawbt:base64,DATOS.
  */
 export function buildRawBtEscPosIntentUrl(bytes: Uint8Array): string {
-  const data = encodeURIComponent(`base64,${bytesToBase64(bytes)}`);
-  return `intent:#Intent;action=ru.a402d.rawbtprinter.action.PRINT_RAWBT;package=${RAWBT_PACKAGE};S.ru.a402d.rawbtprinter.extra.DATA=${data};end;`;
+  return `intent:${encodeURIComponent(`base64,${bytesToBase64(bytes)}`)}#Intent;scheme=rawbt;package=${RAWBT_PACKAGE};end;`;
 }
 
 /** RawBT recibe bytes ESC/POS; no rasteriza una hoja en blanco. */
@@ -45,23 +43,15 @@ export function buildRawBtEscPosDataUrl(bytes: Uint8Array): string {
 }
 
 function launchRawBtUrl(url: string): boolean {
-  if (typeof window === 'undefined' || typeof document === 'undefined') return false;
+  if (typeof window === 'undefined') return false;
   if (!url || url.length > 500000) return false;
-  const a = document.createElement('a');
-  a.href = url;
-  a.style.display = 'none';
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
+  window.location.href = url;
   return true;
 }
 
 export function openRawBtEscPos(bytes: Uint8Array): boolean {
   if (!bytes?.length) return false;
-  const intent = buildRawBtEscPosIntentUrl(bytes);
-  if (intent.length <= 180000 && launchRawBtUrl(intent)) return true;
-  if (launchRawBtUrl(buildRawBtEscPosUrl(bytes))) return true;
-  return launchRawBtUrl(buildRawBtEscPosDataUrl(bytes));
+  return launchRawBtUrl(buildRawBtEscPosIntentUrl(bytes));
 }
 
 export function openRawBtText(text: string): boolean {
@@ -78,8 +68,8 @@ export async function printThermalTicket(
   if (typeof window === 'undefined') return 'image';
 
   if (prefersEscPosText()) {
-    if (openRawBtText(plainText)) return 'rawbt';
     if (escPos && escPos.length && openRawBtEscPos(escPos)) return 'rawbt';
+    if (openRawBtText(plainText)) return 'rawbt';
   }
 
   imageFallback?.();
