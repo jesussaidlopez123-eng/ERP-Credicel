@@ -1910,6 +1910,53 @@ export async function saveExpenseToFirestore(expense: Expense) {
 // ----------------------------------------------------
 const OPERATORS_COLLECTION = 'operators';
 
+export const LOGIN_DIRECTORY_COLLECTION = 'loginDirectory';
+
+function loginDirectoryCard(op: Operator) {
+  const card: Record<string, unknown> = {
+    name: String(op.name || '').trim(),
+    username: String(op.username || '').trim(),
+    role: op.role || 'cashier',
+    branchIds: Array.isArray(op.branchIds) ? op.branchIds : [],
+    moduleIds: Array.isArray(op.moduleIds) ? op.moduleIds : [],
+    updatedAt: new Date().toISOString()
+  };
+  if (String(op.removedAt || '').trim()) card.removedAt = op.removedAt;
+  return card;
+}
+
+export async function publishLoginDirectory(ops: Operator[]) {
+  const rows = (ops || []).filter((op) => op?.id && String(op.username || '').trim());
+  if (!rows.length) return;
+  const batch = writeBatch(db);
+  for (const op of rows) {
+    batch.set(doc(db, LOGIN_DIRECTORY_COLLECTION, op.id), cleanForFirestore(loginDirectoryCard(op)), { merge: true });
+  }
+  await batch.commit();
+}
+
+export function subscribeToLoginDirectory(
+  onOperatorsUpdate: (operators: Operator[]) => void,
+  onError?: (err: any) => void
+) {
+  const col = collection(db, LOGIN_DIRECTORY_COLLECTION);
+  return listenSnapshotWithRetry<QuerySnapshot>(
+    (onNext, onListenError) => onSnapshot(col, onNext, onListenError),
+    (snapshot) => {
+      const loaded: Operator[] = [];
+      snapshot.forEach((d) => {
+        const raw = d.data() as Operator;
+        loaded.push(stripOperatorSecrets({ ...raw, id: d.id }));
+      });
+      onOperatorsUpdate(loaded);
+    },
+    (err) => {
+      console.error('[Firestore] subscribeToLoginDirectory error:', err);
+      if (onError) onError(err);
+    }
+  );
+}
+
 export function subscribeToOperators(
   onOperatorsUpdate: (operators: Operator[]) => void,
   onError?: (err: any) => void

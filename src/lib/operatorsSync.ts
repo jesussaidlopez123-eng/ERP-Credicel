@@ -12,6 +12,20 @@ export function visibleOperators(ops: Operator[]): Operator[] {
   return (ops || []).filter((op) => op && !isOperatorRemoved(op));
 }
 
+const DEMO_SEED_IDS = new Set(INITIAL_OPERATORS.map((op) => op.id));
+const DEMO_SEED_USERS = new Set(INITIAL_OPERATORS.map((op) => op.username.toLowerCase()));
+
+/** Admin, Juan, María y Carlos son de ejemplo. No deben salir en un equipo real. */
+export function isDemoSeedOperator(op: Operator | undefined | null): boolean {
+  if (!op) return false;
+  const username = String(op.username || '').trim().toLowerCase();
+  return DEMO_SEED_IDS.has(op.id) && DEMO_SEED_USERS.has(username);
+}
+
+export function rosterOperators(ops: Operator[]): Operator[] {
+  return visibleOperators(ops).filter((op) => !isDemoSeedOperator(op));
+}
+
 export function isDemoSeedList(ops: Operator[]): boolean {
   if (!Array.isArray(ops) || ops.length !== INITIAL_OPERATORS.length) return false;
   const byId = new Map(INITIAL_OPERATORS.map((o) => [o.id, o]));

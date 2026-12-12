@@ -4,7 +4,6 @@ import {
 } from 'lucide-react';
 import { Branch, Operator } from '../types';
 import Logo from './Logo';
-import { INITIAL_OPERATORS } from '../data/initialOperators';
 import {
   ADMIN_WORKSPACE,
   COMMERCIAL_BRANCHES,
@@ -20,6 +19,7 @@ import { stripOperatorSecrets } from '../lib/operatorSecrets';
 interface LoginProps {
   onLogin: (branch: Branch, operator: Operator) => void;
   operators?: Operator[];
+  operatorsStatus?: 'loading' | 'ready' | 'error';
   branches?: Branch[];
 }
 
@@ -47,7 +47,8 @@ export function loginOperatorOrder(ops: Operator[]): Operator[] {
 
 export default function Login({ 
   onLogin, 
-  operators = INITIAL_OPERATORS, 
+  operators = [], 
+  operatorsStatus = 'loading',
   branches = COMMERCIAL_BRANCHES
 }: LoginProps) {
   const [selectedOperatorId, setSelectedOperatorId] = useState<string>('');
@@ -58,9 +59,7 @@ export default function Login({
   const [error, setError] = useState<string>('');
   const [submitting, setSubmitting] = useState<boolean>(false);
 
-  const safeOperators = loginOperatorOrder(
-    Array.isArray(operators) && operators.length > 0 ? operators : INITIAL_OPERATORS
-  );
+  const safeOperators = loginOperatorOrder(Array.isArray(operators) ? operators : []);
   const safeBranches = Array.isArray(branches) && branches.length > 0 ? branches : COMMERCIAL_BRANCHES;
 
   const selectedOperator = safeOperators.find((o) => o.id === selectedOperatorId);
@@ -172,26 +171,36 @@ export default function Login({
                 </button>
                 {operatorListOpen && (
                   <ul className="mt-1 w-full rounded-lg border border-slate-200 bg-white">
-                    {safeOperators.map((op) => {
-                      const label = `${op.name} · usuario ${op.username}`;
-                      return (
-                        <li key={op.id}>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setSelectedOperatorId(op.id);
-                              setSelectedBranchId('');
-                              setPassword('');
-                              setError('');
-                              setOperatorListOpen(false);
-                            }}
-                            className="w-full px-3 py-2 text-left text-sm font-semibold text-slate-900 hover:bg-slate-50 cursor-pointer"
-                          >
-                            {label}
-                          </button>
-                        </li>
-                      );
-                    })}
+                    {safeOperators.length === 0 ? (
+                      <li className="px-3 py-2 text-sm text-slate-500">
+                        {operatorsStatus === 'error'
+                          ? 'No se pudo bajar la lista. Revisa el internet y vuelve a abrir.'
+                          : operatorsStatus === 'loading'
+                            ? 'Cargando usuarios de la caja…'
+                            : 'En este equipo todavía no están los usuarios de la caja.'}
+                      </li>
+                    ) : (
+                      safeOperators.map((op) => {
+                        const label = `${op.name} · usuario ${op.username}`;
+                        return (
+                          <li key={op.id}>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedOperatorId(op.id);
+                                setSelectedBranchId('');
+                                setPassword('');
+                                setError('');
+                                setOperatorListOpen(false);
+                              }}
+                              className="w-full px-3 py-2 text-left text-sm font-semibold text-slate-900 hover:bg-slate-50 cursor-pointer"
+                            >
+                              {label}
+                            </button>
+                          </li>
+                        );
+                      })
+                    )}
                   </ul>
                 )}
               </div>

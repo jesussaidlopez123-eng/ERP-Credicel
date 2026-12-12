@@ -42,19 +42,30 @@ export const INITIAL_OPERATORS: Operator[] = [
 
 const STORAGE_KEY = 'erp_system_operators_v1';
 
+function storedIsDemoSeed(rows: Operator[]): boolean {
+  if (rows.length !== INITIAL_OPERATORS.length) return false;
+  const byId = new Map(INITIAL_OPERATORS.map((op) => [op.id, op.username.toLowerCase()]));
+  return rows.every((row) => byId.get(row.id) === String(row.username || '').trim().toLowerCase());
+}
+
 export function getStoredOperators(): Operator[] {
   try {
     const saved = localStorage.getItem(STORAGE_KEY);
     if (saved) {
       const parsed = JSON.parse(saved);
       if (Array.isArray(parsed) && parsed.length > 0) {
-        return parsed.map((row: Operator) => stripOperatorSecrets(row));
+        const rows = parsed.map((row: Operator) => stripOperatorSecrets(row));
+        if (storedIsDemoSeed(rows)) return [];
+        return rows.filter((row) => {
+          const seed = INITIAL_OPERATORS.find((op) => op.id === row.id);
+          return !seed || seed.username.toLowerCase() !== String(row.username || '').trim().toLowerCase();
+        });
       }
     }
   } catch (e) {
     console.error('Error loading operators from localStorage', e);
   }
-  return INITIAL_OPERATORS.map((row) => stripOperatorSecrets(row));
+  return [];
 }
 
 export function saveStoredOperators(operators: Operator[]) {

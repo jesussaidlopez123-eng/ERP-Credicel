@@ -3,17 +3,18 @@ import { Printer, Check } from 'lucide-react';
 import Login from './components/Login';
 import { ModuleLoading } from './components/LazyWhen';
 import { Branch, Operator } from './types';
-import { getStoredOperators, saveStoredOperators, INITIAL_OPERATORS } from './data/initialOperators';
+import { getStoredOperators, saveStoredOperators } from './data/initialOperators';
 import { ALL_BRANCHES, COMMERCIAL_BRANCHES, hasCashTill } from './data/initialBranches';
 import { resolveOperatorWorkspace } from './lib/roles';
-import { subscribeToOperators, saveOperatorToFirestore, deleteOperatorFromFirestore } from './lib/firebase';
+import { subscribeToOperators, subscribeToLoginDirectory, publishLoginDirectory, saveOperatorToFirestore, deleteOperatorFromFirestore } from './lib/firebase';
 import { signOutOperator } from './lib/operatorAuth';
 import { stripOperatorSecrets } from './lib/operatorSecrets';
 import { getHermosilloClock } from './lib/shiftHours';
 import {
+  isDemoSeedOperator,
   mergeOperatorLists,
   operatorsNeedPersist,
-  visibleOperators
+  rosterOperators
 } from './lib/operatorsSync';
 import { applyInventoryDelegations } from './lib/operatorInventoryDelegation';
 
@@ -27,6 +28,7 @@ export default function App() {
 
   // Persistent Operators State with Firestore Sync
   const [operators, setOperators] = useState<Operator[]>(() => getStoredOperators());
+  const [operatorsStatus, setOperatorsStatus] = useState<'loading' | 'ready' | 'error'>('loading');
 
   // Restore authenticated session from localStorage if available
   const [currentBranch, setCurrentBranch] = useState<Branch | null>(() => {
@@ -64,6 +66,8 @@ export default function App() {
   currentBranchRef.current = currentBranch;
   const operatorsRef = useRef<Operator[]>(operators);
   operatorsRef.current = operators;
+  const isAuthenticatedRef = useRef(isAuthenticated);
+  isAuthenticatedRef.current = isAuthenticated;
   const restoredOperatorIdsRef = useRef<Set<string>>(new Set());
 
   const persistSession = (operator: Operator, branch: Branch) => {
@@ -83,9 +87,8 @@ export default function App() {
   };
 
   useEffect(() => {
-    if (!isAuthenticated) return;
-    const unsubscribe = subscribeToOperators((firestoreOps) => {
-      const local = operatorsRef.current;
+    const take = (firestoreOps: Operator[], source: 'staff' | 'roster') => {
+      const local = operatorsRef.current.filter((op) => !isDemoSeedOperator(op));
       const session = currentOperatorRef.current;
       const { merged, missingInCloud } = mergeOperatorLists(
         local,
@@ -99,6 +102,9 @@ export default function App() {
         setOperators(delegated);
         saveStoredOperators(delegated);
       }
+      setOperatorsStatus('ready');
+
+      if (!isAuthenticatedRef.current) return;
 
       const current = currentOperatorRef.current;
       if (current) {
@@ -111,7 +117,14 @@ export default function App() {
         }
       }
 
+      if (source === 'staff') {
+        publishLoginDirectory(delegated).catch((err) => {
+          console.error('[Firestore] No se pudo publicar la lista de entrada:', err);
+        });
+      }
+
       for (const op of missingInCloud) {
+        if (isDemoSeedOperator(op)) continue;
         if (restoredOperatorIdsRef.current.has(op.id)) continue;
         restoredOperatorIdsRef.current.add(op.id);
         const withModules = delegated.find((row) => row.id === op.id) || op;
@@ -130,9 +143,25 @@ export default function App() {
           console.error(`[Firestore] No se pudo delegar inventario a ${op.username}:`, err);
         });
       }
-    });
-    return () => unsubscribe();
-  }, [isAuthenticated]);
+    };
+
+    const unsubscribeStaff = subscribeToOperators(
+      (rows) => take(rows, 'staff'),
+      () => {
+        if (rosterOperators(operatorsRef.current).length === 0) setOperatorsStatus('error');
+      }
+    );
+    const unsubscribeRoster = subscribeToLoginDirectory(
+      (rows) => take(rows, 'roster'),
+      () => {
+        if (rosterOperators(operatorsRef.current).length === 0) setOperatorsStatus('error');
+      }
+    );
+    return () => {
+      unsubscribeStaff();
+      unsubscribeRoster();
+    };
+  }, []);
 
   // Listen for browser print events (window.print, kiosk printing, or shortcut Ctrl+P)
   useEffect(() => {
@@ -267,13 +296,14 @@ export default function App() {
     }
   };
 
-  const loginOperators = visibleOperators(operators);
+  const loginOperators = rosterOperators(operators);
 
   if (!isAuthenticated || !currentBranch || !currentOperator) {
     return (
       <Login 
         onLogin={handleLogin}
-        operators={loginOperators.length > 0 ? loginOperators : INITIAL_OPERATORS}
+        operators={loginOperators}
+        operatorsStatus={operatorsStatus}
         branches={COMMERCIAL_BRANCHES}
       />
     );
