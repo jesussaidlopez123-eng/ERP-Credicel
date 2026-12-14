@@ -68,7 +68,6 @@ export async function printThermalTicket(
   if (typeof window === 'undefined') return 'image';
 
   if (prefersEscPosText()) {
-    if (escPos && escPos.length && openRawBtEscPos(escPos)) return 'rawbt';
     if (openRawBtText(plainText)) return 'rawbt';
   }
 
