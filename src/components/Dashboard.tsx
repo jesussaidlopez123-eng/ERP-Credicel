@@ -1552,17 +1552,22 @@ export default function Dashboard({
         hasCashTill(ticket.branchId)
       ) {
         try {
-          session = await getActiveCashSession(
-            ticket.branchId,
-            currentBranch.name,
-            currentOperator.name,
-            resolveOpeningCashFund({
-              branchId: ticket.branchId,
-              funds: branchCashFunds,
-              cortes: cortesX
-            }),
-            currentOperator.id
-          );
+          session = await Promise.race([
+            getActiveCashSession(
+              ticket.branchId,
+              currentBranch.name,
+              currentOperator.name,
+              resolveOpeningCashFund({
+                branchId: ticket.branchId,
+                funds: branchCashFunds,
+                cortes: cortesX
+              }),
+              currentOperator.id
+            ),
+            new Promise<SesionCaja>((_, reject) => {
+              window.setTimeout(() => reject(new Error('La nube no contestó a tiempo.')), 4000);
+            })
+          ]);
           setActiveCashSession(session);
         } catch (sessionErr) {
           if (sessionErr instanceof CashTillLockedError) throw sessionErr;

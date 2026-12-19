@@ -72,7 +72,24 @@ const inflightLeases = new Map<string, Promise<FolioLease | null>>();
  * se reintenta más tarde.
  */
 const LEASE_RETRY_COOLDOWN_MS = 60_000;
+const LEASE_WAIT_MS = 4000;
 const leaseCooldown = new Map<string, number>();
+
+function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('La nube no contestó a tiempo.')), ms);
+    work.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
 
 async function acquireLease(branchId: string, dateKey: string): Promise<FolioLease | null> {
   const key = leaseKey(branchId, dateKey);
@@ -87,7 +104,7 @@ async function acquireLease(branchId: string, dateKey: string): Promise<FolioLea
     const existing = await readLease(branchId, dateKey);
     if (existing && existing.next <= existing.end) return existing;
     try {
-      const block = await leaseProvider(branchId, dateKey, FOLIO_BLOCK_SIZE);
+      const block = await withTimeout(leaseProvider(branchId, dateKey, FOLIO_BLOCK_SIZE), LEASE_WAIT_MS);
       const lease: FolioLease = { branchId, dateKey, next: block.start, end: block.end };
       await setMeta(key, lease);
       leaseCooldown.delete(key);
