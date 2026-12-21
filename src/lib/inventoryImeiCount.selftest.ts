@@ -4,8 +4,12 @@ import {
   applyImeiCountScan,
   buildImeiCountReportSheet,
   expectedImeisForCount,
+  finishOpenImeiCount,
   isInventoryHistoryMovement,
-  normalizeScannedImei
+  normalizeScannedImei,
+  readOpenImeiCount,
+  writeOpenImeiCount,
+  type ImeiCountStore
 } from './inventoryImeiCount.ts';
 
 const a16: Product = {
@@ -98,5 +102,31 @@ assert.equal(isInventoryHistoryMovement('traspaso'), true);
 assert.equal(isInventoryHistoryMovement('creacion'), true);
 assert.equal(isInventoryHistoryMovement('venta'), false);
 assert.equal(isInventoryHistoryMovement('ajuste'), false);
+
+const bag = new Map<string, string>();
+const store: ImeiCountStore = {
+  getItem: (key) => bag.get(key) ?? null,
+  setItem: (key, value) => {
+    bag.set(key, value);
+  }
+};
+writeOpenImeiCount(
+  {
+    branchId: 'b-huatabampo',
+    startedBy: 'Teresa',
+    startedAt: '2026-12-19T18:00:00.000Z',
+    updatedAt: '2026-12-19T18:10:00.000Z',
+    scans: [{ imei: '351111111111111', at: '2026-12-19T18:05:00.000Z' }]
+  },
+  store
+);
+assert.equal(readOpenImeiCount('b-huatabampo', store)?.scans.length, 1);
+assert.equal(readOpenImeiCount('b-matriz', store), null);
+finishOpenImeiCount(
+  readOpenImeiCount('b-huatabampo', store)!,
+  { found: 1, missing: 0, extras: 0, finishedBy: 'Teresa', finishedAt: '2026-12-19T19:00:00.000Z' },
+  store
+);
+assert.equal(readOpenImeiCount('b-huatabampo', store), null, 'terminar cierra el conteo abierto');
 
 console.log('inventoryImeiCount self-test ok');

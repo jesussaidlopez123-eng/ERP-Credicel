@@ -28,7 +28,7 @@ import {
   ScanSearch
 } from 'lucide-react';
 import { Product, Branch, Operator, InventoryMovement, SaleTicket, CreditAccount } from '../types';
-import { ACTIVE_BRANCHES, ALL_BRANCHES, getBranchDisplayName } from '../data/initialBranches';
+import { ACTIVE_BRANCHES, ALL_BRANCHES, getBranchDisplayName, normalizeBranchId } from '../data/initialBranches';
 import {
   addImeisToProduct,
   applyEquipmentIntegrity,
@@ -3648,7 +3648,7 @@ function InventoryModule({
 
       {/* Modal 8: Confirmación de Seguridad (Contraseña para Traspasos o Ajustes) */}
       {isSecurityModalOpen && pendingSecurityCallback && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4 overflow-y-auto">
+        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4 overflow-y-auto">
           <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md overflow-hidden animate-in fade-in zoom-in-95 duration-150">
             
             <div className={`flex items-center justify-between px-6 py-4 text-white ${
@@ -3795,6 +3795,73 @@ function InventoryModule({
           salesTickets={salesTickets}
           inventoryMovements={inventoryMovements}
           initialBranchId={currentBranch?.id}
+          operatorName={currentOperator?.name || 'Cajero'}
+          onRemoveImei={(imei) => {
+            const loc = findImeiOnCatalog(products, imei);
+            if (!loc?.product) return;
+            const branchName = getBranchDisplayName(loc.branchId || currentBranch?.id);
+            promptSecurityAuth(
+              'ajuste',
+              `Quitar IMEI del conteo`,
+              `${imei} · ${loc.product.name} · ${branchName}`,
+              () => {
+                const live = products.find((p) => p.id === loc.product.id) || loc.product;
+                if (!listHasImei(collectProductImeis(live), imei)) return;
+                const updated = removeImeisFromProduct(live, [imei]);
+                recordMovementAudited({
+                  type: 'ajuste',
+                  productId: live.id,
+                  productCode: live.code,
+                  productName: live.name,
+                  category: live.category,
+                  inventoryType: 'equipo',
+                  quantity: -1,
+                  targetBranchId: loc.branchId || currentBranch?.id,
+                  targetBranchName: branchName,
+                  operatorName: currentOperator?.name || 'Cajero',
+                  operatorId: currentOperator?.id,
+                  imeis: [imei],
+                  reason: 'Conteo IMEI',
+                  details: `Conteo físico: se quita ${imei} de ${branchName} porque no estaba en anaquel`
+                });
+                onUpdateProduct(updated);
+              }
+            );
+          }}
+          onBringImei={(imei) => {
+            const loc = findImeiOnCatalog(products, imei);
+            const dest = normalizeBranchId(currentBranch?.id);
+            if (!loc?.product || !loc.branchId || loc.branchId === dest) return;
+            const fromName = getBranchDisplayName(loc.branchId);
+            const toName = getBranchDisplayName(dest);
+            promptSecurityAuth(
+              'traspaso',
+              `Traer IMEI al conteo`,
+              `${imei} · ${loc.product.name} · ${fromName} → ${toName}`,
+              () => {
+                const live = products.find((p) => p.id === loc.product.id) || loc.product;
+                const updated = moveImeisOnProduct(live, loc.branchId, dest, [imei]);
+                recordMovementAudited({
+                  type: 'traspaso',
+                  productId: live.id,
+                  productCode: live.code,
+                  productName: live.name,
+                  category: live.category,
+                  inventoryType: 'equipo',
+                  quantity: 1,
+                  sourceBranchId: loc.branchId,
+                  sourceBranchName: fromName,
+                  targetBranchId: dest,
+                  targetBranchName: toName,
+                  operatorName: currentOperator?.name || 'Cajero',
+                  operatorId: currentOperator?.id,
+                  imeis: [imei],
+                  details: `Conteo físico: ${imei} de ${fromName} a ${toName}`
+                });
+                onUpdateProduct(updated);
+              }
+            );
+          }}
         />
       </LazyWhen>
 

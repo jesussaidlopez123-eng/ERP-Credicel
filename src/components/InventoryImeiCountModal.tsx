@@ -1,13 +1,16 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Check, FileSpreadsheet, ScanLine, Smartphone, X } from 'lucide-react';
 import { InventoryMovement, Product, SaleTicket } from '../types';
-import { ALL_BRANCHES, isStoreBranch, normalizeBranchId } from '../data/initialBranches';
+import { ACTIVE_BRANCHES, isStoreBranch, normalizeBranchId } from '../data/initialBranches';
 import { imeisEqual } from '../lib/imeiInventory';
 import {
   applyImeiCountScan,
   downloadImeiCountReport,
   expectedImeisForCount,
+  finishOpenImeiCount,
   normalizeScannedImei,
+  readOpenImeiCount,
+  writeOpenImeiCount,
   type ImeiCountExtra
 } from '../lib/inventoryImeiCount';
 
@@ -18,6 +21,9 @@ interface InventoryImeiCountModalProps {
   salesTickets?: SaleTicket[];
   inventoryMovements?: InventoryMovement[];
   initialBranchId?: string;
+  operatorName?: string;
+  onRemoveImei?: (imei: string) => void;
+  onBringImei?: (imei: string) => void;
 }
 
 function extraLabel(row: ImeiCountExtra): string {
@@ -36,26 +42,54 @@ export default function InventoryImeiCountModal({
   products,
   salesTickets = [],
   inventoryMovements = [],
-  initialBranchId
+  initialBranchId,
+  operatorName = 'Cajero',
+  onRemoveImei,
+  onBringImei
 }: InventoryImeiCountModalProps) {
   const [branchId, setBranchId] = useState(
     isStoreBranch(initialBranchId) ? normalizeBranchId(initialBranchId) : 'b-matriz'
   );
   const [draft, setDraft] = useState('');
   const [scanned, setScanned] = useState<string[]>([]);
+  const [startedAt, setStartedAt] = useState('');
+  const [startedBy, setStartedBy] = useState(operatorName);
   const [flash, setFlash] = useState<string>('');
   const [lastHit, setLastHit] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const rowRefs = useRef<Record<string, HTMLLIElement | null>>({});
+  const scannedAt = useRef<Record<string, string>>({});
+
+  const remember = (branch: string, list: string[], started: string, by: string) => {
+    const now = new Date().toISOString();
+    writeOpenImeiCount({
+      branchId: branch,
+      startedBy: by || operatorName,
+      startedAt: started || now,
+      updatedAt: now,
+      scans: list.map((imei) => ({ imei, at: scannedAt.current[imei] || now }))
+    });
+  };
+
+  const loadBranch = (id: string) => {
+    const saved = readOpenImeiCount(id);
+    const times: Record<string, string> = {};
+    for (const scan of saved?.scans || []) times[scan.imei] = scan.at;
+    scannedAt.current = times;
+    setBranchId(id);
+    setScanned((saved?.scans || []).map((scan) => scan.imei));
+    setStartedAt(saved?.startedAt || '');
+    setStartedBy(saved?.startedBy || operatorName);
+    setDraft('');
+    setFlash('');
+    setLastHit('');
+  };
 
   useEffect(() => {
     if (!isOpen) return;
-    setBranchId(isStoreBranch(initialBranchId) ? normalizeBranchId(initialBranchId) : 'b-matriz');
-    setDraft('');
-    setScanned([]);
-    setFlash('');
-    setLastHit('');
+    const id = isStoreBranch(initialBranchId) ? normalizeBranchId(initialBranchId) : 'b-matriz';
+    loadBranch(id);
     requestAnimationFrame(() => inputRef.current?.focus());
   }, [isOpen, initialBranchId]);
 
@@ -113,11 +147,56 @@ export default function InventoryImeiCountModal({
       focusInput();
       return;
     }
-    setScanned((prev) => [...prev, clean]);
+    const now = new Date().toISOString();
+    scannedAt.current[clean] = now;
+    const next = [...scanned, clean];
+    const start = startedAt || now;
+    if (!startedAt) {
+      setStartedAt(start);
+      setStartedBy(operatorName);
+    }
+    setScanned(next);
+    remember(branchId, next, start, startedBy || operatorName);
     setDraft('');
     setFlash('');
     jumpToExpected(clean);
     focusInput();
+  };
+
+  const unmark = (imei: string) => {
+    const next = scanned.filter((item) => !imeisEqual(item, imei));
+    setScanned(next);
+    remember(branchId, next, startedAt, startedBy);
+  };
+
+  const finishCount = () => {
+    if (scanned.length === 0) {
+      setFlash('Escanee al menos un IMEI antes de terminar.');
+      return;
+    }
+    const ok = window.confirm(
+      'Terminar cierra este conteo y guarda el informe en este equipo. No quita ni mueve los equipos que no haya ajustado. ¿Terminar?'
+    );
+    if (!ok) return;
+    finishOpenImeiCount(
+      {
+        branchId,
+        startedBy: startedBy || operatorName,
+        startedAt: startedAt || new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        scans: scanned.map((imei) => ({ imei, at: scannedAt.current[imei] || startedAt }))
+      },
+      {
+        found: result.foundCount,
+        missing: result.missingCount,
+        extras: result.extras.length,
+        finishedBy: operatorName
+      }
+    );
+    downloadImeiCountReport({ result, branchId, status: 'terminado' });
+    setScanned([]);
+    setStartedAt('');
+    onClose();
   };
 
   if (!isOpen) return null;
@@ -131,13 +210,22 @@ export default function InventoryImeiCountModal({
               <ScanLine className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-lg font-black tracking-tight">IMEI</h2>
+              <h2 className="text-lg font-black tracking-tight">Conteo IMEI</h2>
               <p className="text-[11px] text-slate-300 font-medium">
-                Conteo físico por sucursal. Verde = está. Sin marcar = en sistema, no en anaquel.
+                {startedAt
+                  ? `En curso desde ${new Date(startedAt).toLocaleString('es-MX', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })} · ${startedBy}. Salir no lo borra.`
+                  : 'Verde = está. Sin marcar = en sistema, no en anaquel. Se guarda hasta Terminar.'}
               </p>
             </div>
           </div>
-          <button type="button" onClick={onClose} className="p-2 text-slate-400 hover:text-white cursor-pointer">
+          <button
+            type="button"
+            onClick={() => {
+              remember(branchId, scanned, startedAt, startedBy);
+              onClose();
+            }}
+            className="p-2 text-slate-400 hover:text-white cursor-pointer"
+          >
             <X className="w-5 h-5" />
           </button>
         </div>
@@ -149,15 +237,12 @@ export default function InventoryImeiCountModal({
               <select
                 value={branchId}
                 onChange={(e) => {
-                  setBranchId(e.target.value);
-                  setScanned([]);
-                  setDraft('');
-                  setFlash('');
-                  setLastHit('');
+                  remember(branchId, scanned, startedAt, startedBy);
+                  loadBranch(e.target.value);
                 }}
                 className="mt-1 w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-bold text-slate-900 cursor-pointer"
               >
-                {ALL_BRANCHES.map((b) => (
+                {ACTIVE_BRANCHES.map((b) => (
                   <option key={b.id} value={b.id}>
                     {b.name}
                   </option>
@@ -229,6 +314,15 @@ export default function InventoryImeiCountModal({
                     <li key={row.imei} className="text-xs font-bold text-rose-900 font-mono">
                       {row.imei}
                       <span className="ml-2 font-sans font-semibold text-rose-800">{extraLabel(row)}</span>
+                      {row.kind === 'other_branch' && onBringImei && (
+                        <button
+                          type="button"
+                          onClick={() => onBringImei(row.imei)}
+                          className="ml-2 font-sans text-[10px] font-extrabold underline cursor-pointer"
+                        >
+                          Traer aquí
+                        </button>
+                      )}
                     </li>
                   ))}
                 </ul>
@@ -272,10 +366,17 @@ export default function InventoryImeiCountModal({
                       {row.imei}
                     </span>
                     {row.found ? (
-                      <Check className="w-4 h-4 text-emerald-700" />
+                      <button type="button" onClick={() => unmark(row.imei)} className="text-[10px] font-extrabold text-emerald-800 underline cursor-pointer" title="Quitar de este conteo">
+                        Desmarcar
+                      </button>
+                    ) : onRemoveImei ? (
+                      <button type="button" onClick={() => onRemoveImei(row.imei)} className="text-[10px] font-extrabold text-rose-800 underline cursor-pointer" title="Sacar este IMEI del anaquel">
+                        Quitar
+                      </button>
                     ) : (
                       <Smartphone className="w-4 h-4 text-slate-300" />
                     )}
+                    {row.found && <Check className="w-4 h-4 text-emerald-700" />}
                   </div>
                 </li>
               ))}
@@ -285,28 +386,33 @@ export default function InventoryImeiCountModal({
 
         <div className="px-4 py-3 bg-white border-t border-slate-200 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2">
           <p className="text-[11px] text-slate-500 font-medium">
-            Los sin marcar están en el sistema y no se escanearon.
+            Salir deja el conteo como está. Terminar lo cierra. Quitar y Traer aquí piden su clave.
           </p>
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() =>
-                downloadImeiCountReport({
-                  result,
-                  branchId
-                })
-              }
-              className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-extrabold cursor-pointer"
+              onClick={() => downloadImeiCountReport({ result, branchId, status: 'en_curso' })}
+              className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-white border border-slate-300 text-slate-800 rounded-xl text-xs font-extrabold cursor-pointer"
             >
               <FileSpreadsheet className="w-3.5 h-3.5" />
-              Imprimir resultado
+              Informe
             </button>
             <button
               type="button"
-              onClick={onClose}
+              onClick={() => {
+                remember(branchId, scanned, startedAt, startedBy);
+                onClose();
+              }}
+              className="flex-1 sm:flex-initial px-4 py-2 bg-slate-200 text-slate-900 rounded-xl text-xs font-extrabold cursor-pointer"
+            >
+              Salir
+            </button>
+            <button
+              type="button"
+              onClick={finishCount}
               className="flex-1 sm:flex-initial px-5 py-2 bg-slate-900 text-white rounded-xl text-xs font-extrabold cursor-pointer"
             >
-              Cerrar
+              Terminar
             </button>
           </div>
         </div>

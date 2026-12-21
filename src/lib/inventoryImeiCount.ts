@@ -113,6 +113,7 @@ export function extraKindLabel(row: ImeiCountExtra): string {
 export function buildImeiCountReportSheet(params: {
   result: ImeiCountResult;
   branchId?: string;
+  status?: 'en_curso' | 'terminado';
 }): ExcelSheet {
   const branchName = getBranchDisplayName(params.branchId || 'b-matriz');
   const marked = params.result.rows.filter((row) => row.found);
@@ -123,6 +124,7 @@ export function buildImeiCountReportSheet(params: {
     ['Informe de conteo IMEI', '', '', ''],
     ['Sucursal', branchName, '', ''],
     ['Fecha', safeFormatDate(new Date().toISOString()), '', ''],
+    ['Estado', params.status === 'terminado' ? 'Terminado' : 'En curso', '', ''],
     ['En sistema', params.result.rows.length, '', ''],
     ['Marcados / correctos', params.result.foundCount, '', ''],
     ['No marcados', params.result.missingCount, '', ''],
@@ -161,9 +163,116 @@ export function buildImeiCountReportSheet(params: {
   return { name: 'Informe', rows };
 }
 
+export type ImeiCountScan = { imei: string; at: string };
+
+export type ImeiCountDraft = {
+  branchId: string;
+  startedBy: string;
+  startedAt: string;
+  updatedAt: string;
+  scans: ImeiCountScan[];
+};
+
+export type ImeiCountArchive = ImeiCountDraft & {
+  finishedAt: string;
+  finishedBy: string;
+  found: number;
+  missing: number;
+  extras: number;
+};
+
+export type ImeiCountStore = {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+};
+
+const OPEN_KEY = 'credicel.imeiCount.open.v1';
+const DONE_KEY = 'credicel.imeiCount.done.v1';
+
+function memoryStore(): ImeiCountStore {
+  const bag = new Map<string, string>();
+  return {
+    getItem: (key) => bag.get(key) ?? null,
+    setItem: (key, value) => {
+      bag.set(key, value);
+    }
+  };
+}
+
+let fallbackStore: ImeiCountStore | null = null;
+
+export function imeiCountStore(): ImeiCountStore {
+  try {
+    if (typeof localStorage !== 'undefined') return localStorage;
+  } catch {
+    /* privado o bloqueado */
+  }
+  if (!fallbackStore) fallbackStore = memoryStore();
+  return fallbackStore;
+}
+
+function readMap<T>(store: ImeiCountStore, key: string): Record<string, T> {
+  try {
+    const raw = store.getItem(key);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    return parsed as Record<string, T>;
+  } catch {
+    return {};
+  }
+}
+
+export function readOpenImeiCount(branchId: string, store: ImeiCountStore = imeiCountStore()): ImeiCountDraft | null {
+  const id = normalizeBranchId(branchId);
+  const row = readMap<ImeiCountDraft>(store, OPEN_KEY)[id];
+  if (!row || !Array.isArray(row.scans)) return null;
+  return row;
+}
+
+export function writeOpenImeiCount(draft: ImeiCountDraft, store: ImeiCountStore = imeiCountStore()): void {
+  const id = normalizeBranchId(draft.branchId);
+  const map = readMap<ImeiCountDraft>(store, OPEN_KEY);
+  if (draft.scans.length === 0) {
+    delete map[id];
+  } else {
+    map[id] = { ...draft, branchId: id };
+  }
+  store.setItem(OPEN_KEY, JSON.stringify(map));
+}
+
+export function finishOpenImeiCount(
+  draft: ImeiCountDraft,
+  summary: { found: number; missing: number; extras: number; finishedBy: string; finishedAt?: string },
+  store: ImeiCountStore = imeiCountStore()
+): ImeiCountArchive {
+  const id = normalizeBranchId(draft.branchId);
+  const open = readMap<ImeiCountDraft>(store, OPEN_KEY);
+  delete open[id];
+  store.setItem(OPEN_KEY, JSON.stringify(open));
+  const done = readMap<ImeiCountArchive>(store, DONE_KEY);
+  const archive: ImeiCountArchive = {
+    ...draft,
+    branchId: id,
+    finishedAt: summary.finishedAt || new Date().toISOString(),
+    finishedBy: summary.finishedBy,
+    found: summary.found,
+    missing: summary.missing,
+    extras: summary.extras
+  };
+  done[id] = archive;
+  store.setItem(DONE_KEY, JSON.stringify(done));
+  return archive;
+}
+
+export function readFinishedImeiCount(branchId: string, store: ImeiCountStore = imeiCountStore()): ImeiCountArchive | null {
+  return readMap<ImeiCountArchive>(store, DONE_KEY)[normalizeBranchId(branchId)] || null;
+}
+
 export function downloadImeiCountReport(params: {
   result: ImeiCountResult;
   branchId?: string;
+  status?: 'en_curso' | 'terminado';
 }): void {
   const branchId = params.branchId || 'b-matriz';
   const branchTag = getBranchDisplayName(branchId).toLowerCase().replace(/\s+/g, '-');
