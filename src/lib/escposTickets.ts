@@ -1,7 +1,22 @@
 import { TicketDraft, clipLine } from './escpos';
 import type { CorteTicketView } from './corteTicket';
 import { formatMoney, ticketFolioLabel } from './ids';
+import { paymentBucket } from './saleClassification';
 import type { Branch, CartItem, Expense, SaleTicket } from '../types';
+
+export function paymentMethodLabel(method?: string): string {
+  const bucket = paymentBucket(method);
+  if (bucket === 'card') return 'Tarjeta';
+  if (bucket === 'transfer') return 'Transferencia';
+  return 'Efectivo';
+}
+
+export function paymentMethodTag(method?: string): string {
+  const bucket = paymentBucket(method);
+  if (bucket === 'card') return 'TAR';
+  if (bucket === 'transfer') return 'TRA';
+  return 'EFE';
+}
 
 function money(n: number | undefined): string {
   return `$${formatMoney(n ?? 0)}`;
@@ -103,11 +118,10 @@ export function buildSaleTicketDraft(ticket: SaleTicket, branch: Pick<Branch, 'n
   for (const item of ticket.items) appendCartItem(draft, item);
   draft.dash();
   draft.pair('TOTAL', money(ticket.total));
-  if (ticket.paymentMethod === 'Efectivo' && ticket.cashReceived !== undefined) {
-    draft.pair(ticket.paymentMethod, `Rec ${money(ticket.cashReceived)}`);
+  draft.pair(paymentMethodLabel(ticket.paymentMethod), money(ticket.total));
+  if (paymentBucket(ticket.paymentMethod) === 'cash') {
+    draft.pair('Recibido', money(ticket.cashReceived ?? ticket.total));
     draft.pair('Cambio', money(ticket.change || 0));
-  } else {
-    draft.left(ticket.paymentMethod);
   }
   draft.dash();
   draft.center(`*${folio}*`);
@@ -156,7 +170,7 @@ function folioTail(folio: string | undefined): string {
 
 function corteItemLeft(item: CorteTicketView['items'][number]): string {
   const tail = item.imei ? ` ${item.imei.slice(-4)}` : '';
-  return `${folioTail(item.ticketFolio)} ${item.quantity}x ${item.productName}${tail}`;
+  return `${paymentMethodTag(item.paymentMethod)} ${folioTail(item.ticketFolio)} ${item.quantity}x ${item.productName}${tail}`;
 }
 
 export function buildCorteTicketDraft(view: CorteTicketView): TicketDraft {
@@ -197,9 +211,9 @@ export function buildCorteTicketDraft(view: CorteTicketView): TicketDraft {
     }
   }
   draft.dash();
-  if (view.cashSales > 0) draft.pair('Efectivo', moneyView(view.cashSales));
-  if (view.cardSales > 0) draft.pair('Tarjeta', moneyView(view.cardSales));
-  if (view.transferSales > 0) draft.pair('Transferencia', moneyView(view.transferSales));
+  draft.pair('Efectivo', moneyView(view.cashSales));
+  draft.pair('Tarjeta', moneyView(view.cardSales));
+  draft.pair('Transferencia', moneyView(view.transferSales));
   draft.pair('Fondo', moneyView(view.initialCashFund));
   draft.pair('CAJA', moneyView(view.expectedCashInDrawer));
   if (view.fundLeft !== undefined) {

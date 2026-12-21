@@ -10,6 +10,8 @@ import { buildRawBtIntentUrl, printThermalTicket } from '../lib/printEscpos';
 import { buildSaleTicketEscPos, buildSaleTicketPlainText } from '../lib/escposTickets';
 import { SaleTicket, Branch } from '../types';
 import { formatMoney, ticketFolioLabel } from '../lib/ids';
+import { paymentMethodLabel } from '../lib/escposTickets';
+import { paymentBucket } from '../lib/saleClassification';
 
 interface TicketReceiptModalProps {
   isOpen: boolean;
@@ -418,11 +420,21 @@ export default function TicketReceiptModal({
                 <span className="font-mono">${formatMoney(ticket.total)}</span>
               </div>
               <div className="flex justify-between text-[8px] text-black">
-                <span>{ticket.paymentMethod}</span>
-                {ticket.paymentMethod === 'Efectivo' && ticket.cashReceived !== undefined ? (
-                  <span>Rec ${ticket.cashReceived.toFixed(2)}  Cam ${(ticket.change || 0).toFixed(2)}</span>
-                ) : null}
+                <span>{paymentMethodLabel(ticket.paymentMethod)}</span>
+                <span className="font-mono">${formatMoney(ticket.total)}</span>
               </div>
+              {paymentBucket(ticket.paymentMethod) === 'cash' && (
+                <>
+                  <div className="flex justify-between text-[8px] text-black">
+                    <span>Recibido</span>
+                    <span className="font-mono">${(ticket.cashReceived ?? ticket.total).toFixed(2)}</span>
+                  </div>
+                  <div className="flex justify-between text-[8px] text-black">
+                    <span>Cambio</span>
+                    <span className="font-mono">${(ticket.change || 0).toFixed(2)}</span>
+                  </div>
+                </>
+              )}
             </div>
 
             <div className="text-center pt-0.5 border-t border-dashed border-slate-800">

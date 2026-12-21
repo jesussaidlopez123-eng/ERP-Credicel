@@ -1,3 +1,4 @@
+import { paymentMethodTag } from './escposTickets';
 import { escapeHtml } from './printWindow';
 
 export type CorteTicketLine = {
@@ -62,7 +63,7 @@ function folioTail(folio: string | undefined): string {
 
 function itemLabel(item: CorteTicketLine): string {
   const tail = item.imei ? ` ${item.imei.slice(-4)}` : '';
-  return `${folioTail(item.ticketFolio)} ${item.quantity}x ${item.productName}${tail}`;
+  return `${paymentMethodTag(item.paymentMethod)} ${folioTail(item.ticketFolio)} ${item.quantity}x ${item.productName}${tail}`;
 }
 
 /** HTML del ticket de 58 mm: un renglón por dato, sin texto de más. */
@@ -90,9 +91,9 @@ export function buildCorteThermalInnerHtml(view: CorteTicketView): string {
       : `<div class="border-b">${view.expenses.map((exp) => row(exp.concept, `-${money(exp.amount).slice(1)}`)).join('')}</div>`;
 
   const pagosHtml = [
-    view.cashSales > 0 ? row('Efectivo', money(view.cashSales)) : '',
-    view.cardSales > 0 ? row('Tarjeta', money(view.cardSales)) : '',
-    view.transferSales > 0 ? row('Transferencia', money(view.transferSales)) : ''
+    row('Efectivo', money(view.cashSales)),
+    row('Tarjeta', money(view.cardSales)),
+    row('Transferencia', money(view.transferSales))
   ].join('');
 
   const fundBlock =

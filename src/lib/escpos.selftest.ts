@@ -75,6 +75,9 @@ assert.match(saleText, /HUA-1910-007/);
 assert.match(saleText, /CELULAR CONTADO/);
 assert.match(saleText, /IMEI 351111111111111/);
 assert.match(saleText, /TOTAL/);
+assert.match(saleText, /Efectivo/);
+assert.match(saleText, /Recibido/);
+assert.match(saleText, /Cambio/);
 assert.ok(!saleText.includes('<div'), 'texto plano, no HTML');
 assert.ok(!saleText.includes('\x1b'), 'el respaldo de texto no lleva ESC binario');
 assert.ok(!/\n{3,}$/.test(saleText), 'sin cola de renglones vacíos que empujen el rollo');
@@ -166,6 +169,10 @@ function assertFits58(label: string, text: string): void {
 
 const corteText = buildCorteTicketPlainText(corte);
 assert.match(corteText, /CORTE DE CAJA/);
+assert.match(corteText, /Efectivo/);
+assert.match(corteText, /Tarjeta/);
+assert.match(corteText, /Transferencia/);
+assert.match(corteText, /EFE /);
 assert.match(corteText, /FIN DE CORTE/);
 assert.match(corteText, /Mica/);
 assert.match(corteText, /5502/);

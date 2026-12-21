@@ -51,7 +51,9 @@ const html = buildCorteThermalInnerHtml({
 
 assert.match(html, /\$2100\.00/);
 assert.match(html, /\$1800\.00/);
-assert.match(html, /003 1x Mica 15/);
+assert.match(html, /EFE 003 1x Mica 15/);
+assert.match(html, /Tarjeta/);
+assert.match(html, /Transferencia/);
 assert.match(html, /Mica 15/);
 assert.match(html, /5502/);
 assert.equal(html.includes('IMEI 359158767245502'), false);
