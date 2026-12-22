@@ -687,22 +687,21 @@ export default function CorteXModal({
     lines.push(`• (+) Transferencias: $${transferSalesTotal.toFixed(2)}`);
     lines.push(``);
 
-    lines.push(`💵 ARQUEO DE EFECTIVO EN CAJÓN:`);
-    lines.push(`• (+) Fondo Inicial: $${effectiveInitialCash.toFixed(2)}`);
-    lines.push(`• (+) Efectivo Ventas: +$${cashSalesTotal.toFixed(2)}`);
-    lines.push(`• (-) Gastos Efectivo: -$${totalExpenses.toFixed(2)}`);
+    lines.push(`💵 CIERRE DE CAJA:`);
+    lines.push(`• Ingresos: $${totalSalesAll.toFixed(2)}`);
+    lines.push(`• + Fondo anterior: $${effectiveInitialCash.toFixed(2)}`);
+    lines.push(`• - Tarjetas: $${cardSalesTotal.toFixed(2)}`);
+    lines.push(`• - Transferencias: $${transferSalesTotal.toFixed(2)}`);
+    lines.push(`• - Gastos: $${totalExpenses.toFixed(2)}`);
     lines.push(`----------------------------------------`);
-    lines.push(`👉 EFECTIVO TOTAL EN CAJA: $${expectedCashInDrawer.toFixed(2)} MXN`);
+    lines.push(`👉 EFECTIVO TOTAL: $${expectedCashInDrawer.toFixed(2)}`);
 
     const fundLeftShown =
       closedShiftFundSnapshot?.fundLeft ??
       (isHistoric ? historicSource?.cashFundLeftForNextShift : undefined);
-    const withdrawnShown =
-      closedShiftFundSnapshot?.cashWithdrawn ??
-      (isHistoric ? historicSource?.cashWithdrawn : undefined);
     if (fundLeftShown !== undefined) {
-      lines.push(`📌 FONDO PARA MAÑANA: $${Number(fundLeftShown).toFixed(2)}`);
-      lines.push(`💵 RETIRADO/ENTREGADO: $${Number(withdrawnShown ?? 0).toFixed(2)}`);
+      lines.push(`• - Fondo nuevo: $${Number(fundLeftShown).toFixed(2)}`);
+      lines.push(`💵 ENTREGAR: $${(expectedCashInDrawer - Number(fundLeftShown)).toFixed(2)}`);
     }
 
     lines.push(`========================================`);
@@ -1585,18 +1584,30 @@ export default function CorteXModal({
               {/* Drawer Cash Summary */}
               <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-200 space-y-1.5">
                 <div className="flex justify-between items-center text-slate-700">
-                  <span>Fondo inicial de hoy:</span>
-                  <strong className="text-sm font-black text-slate-900 font-mono">
-                    ${effectiveInitialCash.toFixed(2)}
-                  </strong>
+                  <span>Ingresos</span>
+                  <strong className="font-mono">${totalSalesAll.toFixed(2)}</strong>
                 </div>
                 <div className="flex justify-between items-center text-slate-700">
-                  <span>Efectivo esperado en caja:</span>
-                  <strong className="text-base font-black text-slate-900 font-mono">
-                    ${expectedCashInDrawer.toFixed(2)}
-                  </strong>
+                  <span>+ Fondo anterior</span>
+                  <strong className="font-mono">${effectiveInitialCash.toFixed(2)}</strong>
                 </div>
-                <p className="text-[10px] text-slate-500">Fondo inicial + ventas en efectivo − gastos de cajón.</p>
+                <div className="flex justify-between items-center text-slate-700">
+                  <span>− Tarjetas</span>
+                  <strong className="font-mono">${cardSalesTotal.toFixed(2)}</strong>
+                </div>
+                <div className="flex justify-between items-center text-slate-700">
+                  <span>− Transferencias</span>
+                  <strong className="font-mono">${transferSalesTotal.toFixed(2)}</strong>
+                </div>
+                <div className="flex justify-between items-center text-slate-700">
+                  <span>− Gastos</span>
+                  <strong className="font-mono">${totalExpenses.toFixed(2)}</strong>
+                </div>
+                <div className="flex justify-between items-center text-slate-900 border-t border-slate-200 pt-1">
+                  <span>= Efectivo total</span>
+                  <strong className="text-base font-black font-mono">${expectedCashInDrawer.toFixed(2)}</strong>
+                </div>
+                <p className="text-[10px] text-slate-500">Ingresos + fondo anterior − tarjetas − transferencias − gastos.</p>
               </div>
 
               <div className="space-y-1.5">

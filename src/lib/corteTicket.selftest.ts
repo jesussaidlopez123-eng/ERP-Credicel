@@ -50,7 +50,8 @@ const html = buildCorteThermalInnerHtml({
 });
 
 assert.match(html, /\$2100\.00/);
-assert.match(html, /\$1800\.00/);
+assert.match(html, /= Efectivo total<\/span><span class="shrink-0 font-bold">\$2720\.00/);
+assert.match(html, /= Entregar<\/span><span class="shrink-0 font-bold">\$1720\.00/);
 assert.match(html, /EFE 003 1x Mica 15/);
 assert.match(html, /Tarjeta/);
 assert.match(html, /Transferencia/);
@@ -59,6 +60,8 @@ assert.match(html, /5502/);
 assert.equal(html.includes('IMEI 359158767245502'), false);
 assert.match(html, /Gasolina/);
 assert.match(html, /VENTAS<\/span><span class="shrink-0 font-bold">\$2100\.00/);
-assert.match(html, /Fondo<\/span><span class="shrink-0 font-bold">\$1000\.00/);
-assert.match(html, /Fondo sig<\/span><span class="shrink-0 font-bold">\$1000\.00/);
+assert.match(html, /\+ Fondo anterior<\/span><span class="shrink-0 font-bold">\$1000\.00/);
+assert.match(html, /- Fondo nuevo<\/span><span class="shrink-0 font-bold">\$1000\.00/);
+assert.match(html, /= Efectivo total/);
+assert.match(html, /= Entregar/);
 console.log('corteTicket self-test ok');

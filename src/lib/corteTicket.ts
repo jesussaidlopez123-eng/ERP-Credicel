@@ -47,6 +47,30 @@ export type CorteTicketView = {
   expenses: CorteTicketExpense[];
 };
 
+/** Parte final del corte, igual en las dos sucursales. */
+export function corteCloseRows(view: CorteTicketView): Array<{ label: string; amount: number }> {
+  const ingresos = Number(view.totalSales) || 0;
+  const fondoAnterior = Number(view.initialCashFund) || 0;
+  const tarjetas = Number(view.cardSales) || 0;
+  const transferencias = Number(view.transferSales) || 0;
+  const gastos = Number(view.totalExpenses) || 0;
+  const efectivo = ingresos + fondoAnterior - tarjetas - transferencias - gastos;
+  const rows = [
+    { label: 'Ingresos', amount: ingresos },
+    { label: '+ Fondo anterior', amount: fondoAnterior },
+    { label: '- Tarjetas', amount: tarjetas },
+    { label: '- Transferencias', amount: transferencias },
+    { label: '- Gastos', amount: gastos },
+    { label: '= Efectivo total', amount: efectivo }
+  ];
+  if (view.fundLeft !== undefined) {
+    const fondoNuevo = Number(view.fundLeft) || 0;
+    rows.push({ label: '- Fondo nuevo', amount: fondoNuevo });
+    rows.push({ label: '= Entregar', amount: efectivo - fondoNuevo });
+  }
+  return rows;
+}
+
 function money(n: number): string {
   const v = Number.isFinite(n) ? n : 0;
   return `$${v.toFixed(2)}`;
@@ -90,18 +114,8 @@ export function buildCorteThermalInnerHtml(view: CorteTicketView): string {
       ? ''
       : `<div class="border-b">${view.expenses.map((exp) => row(exp.concept, `-${money(exp.amount).slice(1)}`)).join('')}</div>`;
 
-  const pagosHtml = [
-    row('Efectivo', money(view.cashSales)),
-    row('Tarjeta', money(view.cardSales)),
-    row('Transferencia', money(view.transferSales))
-  ].join('');
-
-  const fundBlock =
-    view.fundLeft === undefined
-      ? ''
-      : `${row('Fondo sig', money(view.fundLeft))}
-      ${view.cashWithdrawn === undefined ? '' : row('Entregar', money(view.cashWithdrawn))}
-      ${view.notes ? `<div class="truncate">Obs: ${escapeHtml(view.notes)}</div>` : ''}`;
+  const pagosHtml = corteCloseRows(view).map((line) => row(line.label, money(line.amount))).join('');
+  const notes = view.notes ? `<div class="truncate">Obs: ${escapeHtml(view.notes)}</div>` : '';
 
   return `
     <div class="text-center border-b">
@@ -123,9 +137,7 @@ export function buildCorteThermalInnerHtml(view: CorteTicketView): string {
     ${expensesHtml}
     <div class="border-b">
       ${pagosHtml}
-      ${row('Fondo', money(view.initialCashFund))}
-      ${row('CAJA', money(view.expectedCashInDrawer))}
-      ${fundBlock}
+      ${notes}
     </div>
     <p class="text-center font-black">FIN DE CORTE</p>
   `;

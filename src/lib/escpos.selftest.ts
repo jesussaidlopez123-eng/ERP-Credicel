@@ -169,9 +169,10 @@ function assertFits58(label: string, text: string): void {
 
 const corteText = buildCorteTicketPlainText(corte);
 assert.match(corteText, /CORTE DE CAJA/);
-assert.match(corteText, /Efectivo/);
-assert.match(corteText, /Tarjeta/);
-assert.match(corteText, /Transferencia/);
+assert.match(corteText, /Ingresos/);
+assert.match(corteText, /Fondo anterior/);
+assert.match(corteText, /Tarjetas/);
+assert.match(corteText, /Efectivo total/);
 assert.match(corteText, /EFE /);
 assert.match(corteText, /FIN DE CORTE/);
 assert.match(corteText, /Mica/);

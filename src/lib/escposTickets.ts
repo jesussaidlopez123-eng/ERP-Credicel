@@ -1,5 +1,5 @@
 import { TicketDraft, clipLine } from './escpos';
-import type { CorteTicketView } from './corteTicket';
+import { corteCloseRows, type CorteTicketView } from './corteTicket';
 import { formatMoney, ticketFolioLabel } from './ids';
 import { paymentBucket } from './saleClassification';
 import type { Branch, CartItem, Expense, SaleTicket } from '../types';
@@ -211,16 +211,10 @@ export function buildCorteTicketDraft(view: CorteTicketView): TicketDraft {
     }
   }
   draft.dash();
-  draft.pair('Efectivo', moneyView(view.cashSales));
-  draft.pair('Tarjeta', moneyView(view.cardSales));
-  draft.pair('Transferencia', moneyView(view.transferSales));
-  draft.pair('Fondo', moneyView(view.initialCashFund));
-  draft.pair('CAJA', moneyView(view.expectedCashInDrawer));
-  if (view.fundLeft !== undefined) {
-    draft.pair('Fondo sig', moneyView(view.fundLeft));
-    if (view.cashWithdrawn !== undefined) draft.pair('Entregar', moneyView(view.cashWithdrawn));
-    if (view.notes) draft.left(clipLine(view.notes));
+  for (const line of corteCloseRows(view)) {
+    draft.pair(line.label, moneyView(line.amount));
   }
+  if (view.notes) draft.left(clipLine(view.notes));
   draft.dash();
   draft.center('FIN DE CORTE');
   return draft;
