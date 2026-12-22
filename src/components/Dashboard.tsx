@@ -2885,10 +2885,8 @@ export default function Dashboard({
         return (
           <OpsDashboardModule
             salesTickets={salesTickets}
-            products={products}
-            repairRecords={repairRecords}
-            expenses={expenses}
-            cortesX={cortesX}
+            onEnsureRange={ensureCajaRange}
+            rangeBusy={cajaRangeBusy}
           />
         );
       case 'settings':
