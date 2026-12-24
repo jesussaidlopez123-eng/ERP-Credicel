@@ -221,6 +221,7 @@ const RepairsModule = lazy(() => import('./RepairsModule'));
 const ExecutiveModule = lazy(() => import('./ExecutiveModule'));
 const SettingsModule = lazy(() => import('./SettingsModule'));
 const OpsDashboardModule = lazy(() => import('./OpsDashboardModule'));
+const LoyaltyModule = lazy(() => import('./LoyaltyModule'));
 
 interface DashboardProps {
   currentBranch: Branch;
@@ -2889,6 +2890,8 @@ export default function Dashboard({
             rangeBusy={cajaRangeBusy}
           />
         );
+      case 'fidelidad':
+        return <LoyaltyModule />;
       case 'settings':
         return (
           <SettingsModule 
@@ -2942,7 +2945,8 @@ export default function Dashboard({
                  activeModule === 'sales' ? 'Ventas y cortes' :
                  activeModule === 'repairs' ? 'Reparaciones' :
                  activeModule === 'executive' ? 'Dirección' :
-                 activeModule === 'credicelDashboard' ? 'Tablero' : 'Usuarios'}
+                 activeModule === 'credicelDashboard' ? 'Tablero' :
+                 activeModule === 'fidelidad' ? 'Fidelidad' : 'Usuarios'}
               </h2>
             </div>
             <span className="hidden sm:inline-flex items-center rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs text-slate-600">

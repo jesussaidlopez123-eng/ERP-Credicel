@@ -11,9 +11,12 @@ import {
 } from './roles.ts';
 
 assert.equal(canOpenModule('admin', 'credicelDashboard'), true);
+assert.equal(canOpenModule('admin', 'fidelidad'), true);
 assert.equal(canOpenModule('manager', 'credicelDashboard'), true);
+assert.equal(canOpenModule('manager', 'fidelidad'), true);
 assert.equal(canOpenModule('manager', 'repairs'), true);
 assert.equal(canOpenModule('cashier', 'credicelDashboard'), false);
+assert.equal(canOpenModule('cashier', 'fidelidad'), false);
 assert.equal(canOpenModule('cashier', 'repairs'), false);
 assert.equal(canOpenModule('cashier', 'settings'), false);
 assert.equal(defaultModuleForRole('admin'), 'credicelDashboard');
@@ -82,5 +85,8 @@ const admin: Operator = {
 assert.equal(resolveOperatorWorkspace(admin, { id: 'b-navojoa', name: 'Navojoa' }).id, 'all');
 assert.equal(canOpenModule(admin, 'settings'), true);
 assert.ok(defaultModulesForRole('admin').includes('purchases'));
+assert.ok(defaultModulesForRole('admin').includes('fidelidad'));
+assert.ok(defaultModulesForRole('manager').includes('fidelidad'));
+assert.equal(defaultModulesForRole('cashier').includes('fidelidad'), false);
 
 console.log('roles.selftest ok');

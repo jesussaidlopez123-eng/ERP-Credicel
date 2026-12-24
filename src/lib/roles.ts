@@ -17,6 +17,7 @@ export const ALL_MODULE_IDS: ModuleId[] = [
   'inventory',
   'purchases',
   'pos',
+  'fidelidad',
   'settings'
 ];
 
@@ -28,10 +29,11 @@ export const MODULE_OPTIONS: { id: ModuleId; label: string }[] = [
   { id: 'inventory', label: 'Inventario' },
   { id: 'purchases', label: 'Compras' },
   { id: 'pos', label: 'Punto de venta' },
+  { id: 'fidelidad', label: 'Fidelidad' },
   { id: 'settings', label: 'Usuarios' }
 ];
 
-const MANAGER_MODULES: ModuleId[] = ['pos', 'inventory', 'sales', 'repairs', 'credicelDashboard'];
+const MANAGER_MODULES: ModuleId[] = ['pos', 'inventory', 'sales', 'repairs', 'credicelDashboard', 'fidelidad'];
 const ADMIN_ONLY_MODULES: ModuleId[] = ['purchases', 'executive', 'settings'];
 
 export function normalizeRole(role?: string): AppRole {

@@ -89,7 +89,11 @@ La app queda en `http://127.0.0.1:43127`.
 
 Los operadores viven en **Usuarios** (Firestore) y también en cada caja; las contraseñas solo en **Firebase Authentication**. Si la nube vuelve incompleta (cuota o un recorte), **esa computadora no borra a nadie del inicio de sesión**: junta la lista local con la de Firestore y **vuelve a subir** a quien le falte (sin claves). No borres datos del navegador: ahí está el respaldo de usuarios de esa tienda. Un alta de baja hecha por el admin queda marcada y no se resucita sola. No hay usuarios de demostración en producción. La clave debe tener **al menos 6 caracteres**. El primer ingreso como `admin` crea esa cuenta de Auth si aún no existe; el resto de cajeros se dan de alta en Configuración.
 
-Roles: **Administrador** (todo el menú), **Encargado** (notas, punto de venta, inventario, ventas y cortes) y **Cajero** (solo punto de venta). Un administrador puede **cambiar la sucursal** de un usuario y **marcar a qué módulos entra**. Si no se eligen módulos, se usan los del rol. Usuarios queda solo para administradores. Si el usuario tiene más de una sucursal, la elige al iniciar sesión.
+Roles: **Administrador** (todo el menú), **Encargado** (notas, punto de venta, inventario, ventas y cortes, y **Fidelidad**) y **Cajero** (solo punto de venta). Un administrador puede **cambiar la sucursal** de un usuario y **marcar a qué módulos entra**. Si no se eligen módulos, se usan los del rol. Usuarios queda solo para administradores. Si el usuario tiene más de una sucursal, la elige al iniciar sesión.
+
+## Fidelidad dentro de CREDICEL
+
+El menú **Fidelidad** abre el programa que ya está en [programa-fidelidad.vercel.app](https://programa-fidelidad.vercel.app): **Alta**, **Recepción de abono**, **Registro** (filtros, usuario de alta, fecha de alta, racha, abonos totales y semanas atrasadas) e **Impresión y diseños**. Los datos siguen en ese programa; CREDICEL no guarda otra copia ni lo apaga. Hay que entrar con el usuario de Fidelidad, distinto al de la caja. Si un usuario ya tiene módulos marcados a mano, el administrador debe marcar **Fidelidad** en Usuarios.
 
 ## Scripts
 
