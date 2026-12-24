@@ -10,6 +10,7 @@ import {
   Building2,
   Wrench,
   LayoutDashboard,
+  HeartHandshake,
   X
 } from 'lucide-react';
 import { ModuleId, Branch, Operator } from '../types';
@@ -45,6 +46,7 @@ export default function Sidebar({
     { id: 'inventory', label: 'Inventario', icon: <Package className="w-4 h-4" /> },
     { id: 'purchases', label: 'Compras', icon: <ShoppingBag className="w-4 h-4" /> },
     { id: 'pos', label: 'Punto de venta', icon: <ShoppingCart className="w-4 h-4" /> },
+    { id: 'fidelidad', label: 'Fidelidad', icon: <HeartHandshake className="w-4 h-4" /> },
     { id: 'settings', label: 'Usuarios', icon: <Settings className="w-4 h-4" /> },
   ];
 

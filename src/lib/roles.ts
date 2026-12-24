@@ -17,6 +17,7 @@ export const ALL_MODULE_IDS: ModuleId[] = [
   'inventory',
   'purchases',
   'pos',
+  'fidelidad',
   'settings'
 ];
 
@@ -28,10 +29,11 @@ export const MODULE_OPTIONS: { id: ModuleId; label: string }[] = [
   { id: 'inventory', label: 'Inventario' },
   { id: 'purchases', label: 'Compras' },
   { id: 'pos', label: 'Punto de venta' },
+  { id: 'fidelidad', label: 'Fidelidad' },
   { id: 'settings', label: 'Usuarios' }
 ];
 
-const MANAGER_MODULES: ModuleId[] = ['pos', 'inventory', 'sales', 'repairs', 'credicelDashboard'];
+const MANAGER_MODULES: ModuleId[] = ['pos', 'inventory', 'sales', 'repairs', 'credicelDashboard', 'fidelidad'];
 const ADMIN_ONLY_MODULES: ModuleId[] = ['purchases', 'executive', 'settings'];
 
 export function normalizeRole(role?: string): AppRole {
@@ -64,7 +66,7 @@ export function defaultModulesForRole(role?: string): ModuleId[] {
   const normalized = normalizeRole(role);
   if (normalized === 'admin') return [...ALL_MODULE_IDS];
   if (normalized === 'manager') return [...MANAGER_MODULES];
-  return ['pos'];
+  return ['pos', 'fidelidad'];
 }
 
 export function sanitizeModuleIds(moduleIds: unknown, role?: string): ModuleId[] {
@@ -99,7 +101,7 @@ export function canOpenModule(
   if (normalized === 'admin') return true;
   if (ADMIN_ONLY_MODULES.includes(moduleId)) return false;
   if (normalized === 'manager') return MANAGER_MODULES.includes(moduleId);
-  return moduleId === 'pos';
+  return moduleId === 'pos' || moduleId === 'fidelidad';
 }
 
 export function defaultModuleForRole(role?: string): ModuleId {
