@@ -16,7 +16,7 @@ assert.equal(canOpenModule('manager', 'credicelDashboard'), true);
 assert.equal(canOpenModule('manager', 'fidelidad'), true);
 assert.equal(canOpenModule('manager', 'repairs'), true);
 assert.equal(canOpenModule('cashier', 'credicelDashboard'), false);
-assert.equal(canOpenModule('cashier', 'fidelidad'), false);
+assert.equal(canOpenModule('cashier', 'fidelidad'), true);
 assert.equal(canOpenModule('cashier', 'repairs'), false);
 assert.equal(canOpenModule('cashier', 'settings'), false);
 assert.equal(defaultModuleForRole('admin'), 'credicelDashboard');
@@ -33,7 +33,8 @@ const cashier: Operator = {
 
 assert.equal(canOpenModule(cashier, 'pos'), true);
 assert.equal(canOpenModule(cashier, 'inventory'), false);
-assert.deepEqual(resolvedModuleIds(cashier), ['pos']);
+assert.deepEqual(resolvedModuleIds(cashier), ['pos', 'fidelidad']);
+assert.equal(canOpenModule(cashier, 'fidelidad'), true);
 
 const cashierWithInventory: Operator = {
   ...cashier,
@@ -87,6 +88,6 @@ assert.equal(canOpenModule(admin, 'settings'), true);
 assert.ok(defaultModulesForRole('admin').includes('purchases'));
 assert.ok(defaultModulesForRole('admin').includes('fidelidad'));
 assert.ok(defaultModulesForRole('manager').includes('fidelidad'));
-assert.equal(defaultModulesForRole('cashier').includes('fidelidad'), false);
+assert.equal(defaultModulesForRole('cashier').includes('fidelidad'), true);
 
 console.log('roles.selftest ok');

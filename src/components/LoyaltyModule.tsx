@@ -1,22 +1,34 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   CreditCard,
   ExternalLink,
+  Gift,
+  Images,
+  KeyRound,
+  LayoutDashboard,
   ScanLine,
   UserPlus,
   Users
 } from 'lucide-react';
+import type { Operator } from '../types';
 import {
-  LOYALTY_FUNCTIONS,
   LOYALTY_WINDOW_NAME,
   loyaltyAppUrl,
+  loyaltyFunctionsForRole,
+  loyaltyHomePathForRole,
+  loyaltyPathForRole,
   type LoyaltyFunctionId
 } from '../lib/loyaltyApp';
+import { roleLabel } from '../lib/roles';
 
 const ICONS: Record<LoyaltyFunctionId, typeof UserPlus> = {
+  evidencias: Images,
   alta: UserPlus,
   asistencia: ScanLine,
+  tablero: LayoutDashboard,
   registro: Users,
+  regalos: Gift,
+  usuarios: KeyRound,
   impresion: CreditCard
 };
 
@@ -29,12 +41,26 @@ function openLoyaltyWindow(path: string): boolean {
   return false;
 }
 
-export default function LoyaltyModule() {
+export default function LoyaltyModule({ currentOperator }: { currentOperator: Operator }) {
   const [blockedPath, setBlockedPath] = useState<string | null>(null);
+  const [denied, setDenied] = useState(false);
+  const functions = useMemo(
+    () => loyaltyFunctionsForRole(currentOperator.role),
+    [currentOperator.role]
+  );
+  const homePath = loyaltyHomePathForRole(currentOperator.role);
+  const roleText = roleLabel(currentOperator.role);
 
   const openPath = (path: string) => {
-    const ok = openLoyaltyWindow(path);
-    setBlockedPath(ok ? null : path);
+    const allowed = loyaltyPathForRole(currentOperator.role, path);
+    if (!allowed) {
+      setDenied(true);
+      setBlockedPath(null);
+      return;
+    }
+    setDenied(false);
+    const ok = openLoyaltyWindow(allowed);
+    setBlockedPath(ok ? null : allowed);
   };
 
   return (
@@ -51,8 +77,11 @@ export default function LoyaltyModule() {
             programa-fidelidad, y al revés. CREDICEL no guarda otra copia y no borra datos.
           </p>
           <p className="mt-2 text-sm text-slate-600 leading-relaxed">
-            Entra con tu usuario de Fidelidad (por ejemplo HUATABAMPO o ADMINISTRADOR). Es un
-            acceso distinto al de esta caja. Registro e impresión de tarjetas son para administrador.
+            Entra con tu usuario de Fidelidad. Es un acceso distinto al de esta caja.
+            Ahora estás como {roleText} en CREDICEL.
+            {roleText === 'Cajero'
+              ? ' Aquí ves Evidencias, Alta y Recepción de abono.'
+              : ' Aquí ves Tablero, Registro, Regalos, Usuarios e Impresión y diseños.'}
           </p>
           <div className="mt-4 flex flex-wrap gap-2">
             <button
@@ -63,15 +92,19 @@ export default function LoyaltyModule() {
               <ExternalLink className="w-4 h-4" />
               Abrir Fidelidad
             </button>
-            <a
-              href={loyaltyAppUrl('/')}
-              target={LOYALTY_WINDOW_NAME}
-              rel="noreferrer"
-              className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+            <button
+              type="button"
+              onClick={() => openPath(homePath)}
+              className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
             >
               programa-fidelidad.vercel.app
-            </a>
+            </button>
           </div>
+          {denied && (
+            <p className="mt-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-900">
+              Esta pantalla no está disponible para tu usuario de CREDICEL.
+            </p>
+          )}
           {blockedPath && (
             <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
               El navegador bloqueó la ventana. Abre este enlace:{' '}
@@ -88,7 +121,7 @@ export default function LoyaltyModule() {
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          {LOYALTY_FUNCTIONS.map((item) => {
+          {functions.map((item) => {
             const Icon = ICONS[item.id];
             return (
               <article

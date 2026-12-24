@@ -2891,7 +2891,7 @@ export default function Dashboard({
           />
         );
       case 'fidelidad':
-        return <LoyaltyModule />;
+        return <LoyaltyModule currentOperator={currentOperator} />;
       case 'settings':
         return (
           <SettingsModule 
