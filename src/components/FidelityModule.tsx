@@ -5,6 +5,7 @@ import type { Branch, Operator } from '../types';
 import { normalizeRole } from '../lib/roles';
 import { parseLoyaltyBarcode } from '../lib/loyaltyBarcode';
 import LoyaltyCameraCapture from './LoyaltyCameraCapture';
+import PayJoyPanel from './PayJoyPanel';
 import {
   defaultLoyaltySettings,
   delayedWeeks,
@@ -35,7 +36,7 @@ import { parseSpreadsheetTable } from '../lib/xlsxRead';
 import { downloadXlsx } from '../lib/xlsxMinimal';
 import { safeDateIsoKey, todayCashDateKey } from '../lib/dateUtils';
 
-type Tab = 'recepcion' | 'alta' | 'evidencias' | 'registro' | 'regalos' | 'tarjetas';
+type Tab = 'recepcion' | 'alta' | 'evidencias' | 'registro' | 'regalos' | 'tarjetas' | 'payjoy';
 
 type Props = {
   currentBranch: Branch;
@@ -77,6 +78,7 @@ export default function FidelityModule({ currentBranch, currentOperator }: Props
     { id: 'alta', label: 'Alta' },
     { id: 'evidencias', label: 'Evidencias' },
     { id: 'registro', label: 'Registro', admin: true },
+    { id: 'payjoy', label: 'PayJoy', admin: true },
     { id: 'regalos', label: 'Regalos', admin: true },
     { id: 'tarjetas', label: 'Tarjetas', admin: true }
   ];
@@ -128,6 +130,8 @@ export default function FidelityModule({ currentBranch, currentOperator }: Props
           <EvidencePanel rewards={rewards} customers={customers} branch={currentBranch} />
         ) : visibleTab === 'registro' ? (
           <RegistroPanel customers={customers} rewards={rewards} settings={settings} loadError={loadError} onCustomers={setCustomers} />
+        ) : visibleTab === 'payjoy' ? (
+          <PayJoyPanel customers={customers} />
         ) : visibleTab === 'regalos' ? (
           <GiftsPanel settings={settings} />
         ) : (
@@ -271,7 +275,7 @@ function ReceptionPanel({
             </div>
           ) : dupAsk ? (
             <button type="button" disabled={busy} onClick={() => mark({ allowDuplicateToday: true, lateDecision: punctuality.isOnTime ? undefined : 'KEEP' })} className="rounded-lg bg-amber-700 px-3 py-2 text-xs text-white">
-              Sí, registrar otro abono hoy
+              Sí, registrar otro abono
             </button>
           ) : (
             <button

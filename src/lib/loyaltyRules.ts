@@ -46,6 +46,22 @@ export type LoyaltyCustomer = {
   lastPaymentAt?: string;
   lastPaymentBy?: string;
   lastPaymentOnTime?: boolean;
+  /** Estado leído de PayJoy por la sincronización de abonos externos. */
+  payjoy?: LoyaltyPayJoyState;
+};
+
+export type LoyaltyPayJoyState = {
+  /** Milisegundos del último abono de PayJoy ya revisado. */
+  cursorMs: number;
+  /** Abonos revisados en ese mismo milisegundo. */
+  cursorKeys: string[];
+  balance: number | null;
+  validThrough: string | null;
+  financeOrderId: string;
+  /** Saldo de abonos parciales que todavía no completan una semana. */
+  carry: number;
+  /** Abonos de sucursal que ya se cruzaron con uno de PayJoy. */
+  matched: string[];
 };
 
 export type LoyaltyPayment = {
@@ -60,7 +76,10 @@ export type LoyaltyPayment = {
   receivedByName: string;
   branchId: string;
   branchName: string;
+  source?: 'payjoy';
 };
+
+export const PAYJOY_OPERATOR = 'PayJoy (OXXO o transferencia)';
 
 export type LoyaltyReward = {
   id: string;
@@ -237,6 +256,18 @@ export function applyLoyaltyAttendance(params: {
   const customer = params.customer;
   if (customer.status !== 'activo') {
     return { ok: false, error: 'Este crédito ya no está activo.' };
+  }
+  if (
+    !params.allowDuplicateToday &&
+    customer.lastPaymentBy === PAYJOY_OPERATOR &&
+    customer.lastPaymentAt &&
+    Math.abs(now.getTime() - new Date(customer.lastPaymentAt).getTime()) < 36 * 60 * 60 * 1000
+  ) {
+    return {
+      ok: false,
+      needsDuplicateConfirm: true,
+      error: 'PayJoy ya registró un abono de este cliente en las últimas horas. Confirma solo si es otro pago.'
+    };
   }
   const punctuality = evaluatePunctuality(now, params.settings, customer.lastPaymentAt || null);
   if (!punctuality.isOnTime && !params.lateDecision) {

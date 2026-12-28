@@ -1173,6 +1173,23 @@ export default function Dashboard({
   const isAdmin = normalizeRole(currentOperator.role) === 'admin';
 
   useEffect(() => {
+    if (!isAdmin) return;
+    let stopped = false;
+    const tick = () => {
+      import('../lib/payjoyStore')
+        .then(({ syncPayJoy }) => (stopped ? null : syncPayJoy()))
+        .catch((err) => console.error('[PayJoy]', err));
+    };
+    const first = setTimeout(tick, 15000);
+    const timer = setInterval(tick, 30 * 60 * 1000);
+    return () => {
+      stopped = true;
+      clearTimeout(first);
+      clearInterval(timer);
+    };
+  }, [isAdmin]);
+
+  useEffect(() => {
     if (!hasCashTill(currentBranch.id)) {
       setActiveCashSession(null);
       setSessionError(null);
