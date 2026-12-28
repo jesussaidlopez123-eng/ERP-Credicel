@@ -3,7 +3,7 @@ export interface Branch {
   name: string;
 }
 
-export type ModuleId = 'pos' | 'inventory' | 'purchases' | 'sales' | 'repairs' | 'executive' | 'credicelDashboard' | 'settings';
+export type ModuleId = 'pos' | 'inventory' | 'purchases' | 'sales' | 'repairs' | 'executive' | 'credicelDashboard' | 'fidelidad' | 'settings';
 
 export interface Operator {
   id: string;

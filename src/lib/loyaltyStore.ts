@@ -1,0 +1,168 @@
+import {
+  collection,
+  doc,
+  getDoc,
+  onSnapshot,
+  runTransaction,
+  setDoc
+} from 'firebase/firestore';
+import { db, cleanForFirestore } from './firebase';
+import { newUniqueId } from './ids';
+import {
+  applyLoyaltyAttendance,
+  defaultLoyaltySettings,
+  normalizeLoyaltySettings,
+  type LoyaltyCustomer,
+  type LoyaltyLateDecision,
+  type LoyaltyPayment,
+  type LoyaltyReward,
+  type LoyaltySettings
+} from './loyaltyRules';
+
+export const LOYALTY_CUSTOMERS = 'loyaltyCustomers';
+export const LOYALTY_PAYMENTS = 'loyaltyPayments';
+export const LOYALTY_REWARDS = 'loyaltyRewards';
+export const LOYALTY_SETTINGS = 'loyaltySettings';
+
+export function subscribeLoyaltyCustomers(onUpdate: (rows: LoyaltyCustomer[]) => void, onError?: (err: unknown) => void) {
+  return onSnapshot(
+    collection(db, LOYALTY_CUSTOMERS),
+    (snapshot) => {
+      const rows: LoyaltyCustomer[] = [];
+      snapshot.forEach((item) => rows.push({ ...(item.data() as LoyaltyCustomer), id: item.id }));
+      rows.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+      onUpdate(rows);
+    },
+    (err) => onError?.(err)
+  );
+}
+
+export function subscribeLoyaltyRewards(onUpdate: (rows: LoyaltyReward[]) => void, onError?: (err: unknown) => void) {
+  return onSnapshot(
+    collection(db, LOYALTY_REWARDS),
+    (snapshot) => {
+      const rows: LoyaltyReward[] = [];
+      snapshot.forEach((item) => rows.push({ ...(item.data() as LoyaltyReward), id: item.id }));
+      rows.sort((a, b) => (b.unlockedAt || '').localeCompare(a.unlockedAt || ''));
+      onUpdate(rows);
+    },
+    (err) => onError?.(err)
+  );
+}
+
+export function subscribeLoyaltySettings(onUpdate: (settings: LoyaltySettings) => void, onError?: (err: unknown) => void) {
+  return onSnapshot(
+    doc(db, LOYALTY_SETTINGS, 'default'),
+    (snapshot) => {
+      onUpdate(snapshot.exists() ? normalizeLoyaltySettings(snapshot.data() as LoyaltySettings) : defaultLoyaltySettings());
+    },
+    (err) => onError?.(err)
+  );
+}
+
+export async function saveLoyaltySettings(settings: LoyaltySettings): Promise<void> {
+  const clean = normalizeLoyaltySettings(settings);
+  await setDoc(doc(db, LOYALTY_SETTINGS, 'default'), cleanForFirestore({ ...clean, updatedAt: new Date().toISOString() }), {
+    merge: true
+  });
+}
+
+export async function createLoyaltyCustomer(customer: LoyaltyCustomer): Promise<void> {
+  const ref = doc(db, LOYALTY_CUSTOMERS, customer.barcodeId);
+  await runTransaction(db, async (tx) => {
+    const existing = await tx.get(ref);
+    if (existing.exists()) {
+      throw new Error(`La tarjeta ${customer.barcodeId} ya está dada de alta.`);
+    }
+    tx.set(ref, cleanForFirestore(customer));
+  });
+}
+
+export async function reserveLoyaltyCardCodes(quantity: number): Promise<string[]> {
+  const count = Math.max(1, Math.min(200, Math.round(quantity)));
+  const ref = doc(db, LOYALTY_SETTINGS, 'default');
+  return runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    const settings = snap.exists() ? normalizeLoyaltySettings(snap.data() as LoyaltySettings) : defaultLoyaltySettings();
+    const start = settings.nextCardSequence;
+    const codes: string[] = [];
+    for (let i = 0; i < count; i += 1) {
+      codes.push(`CRD-${String(start + i).padStart(6, '0')}`);
+    }
+    tx.set(
+      ref,
+      cleanForFirestore({
+        ...settings,
+        nextCardSequence: start + count,
+        updatedAt: new Date().toISOString()
+      }),
+      { merge: true }
+    );
+    return codes;
+  });
+}
+
+export async function registerLoyaltyAttendance(params: {
+  barcodeId: string;
+  lateDecision?: LoyaltyLateDecision;
+  allowDuplicateToday?: boolean;
+  operatorName: string;
+  branchId: string;
+  branchName: string;
+}): Promise<
+  | { ok: true; customer: LoyaltyCustomer; reward: LoyaltyReward | null; notes: string }
+  | { ok: false; error: string; needsLateDecision?: boolean; needsDuplicateConfirm?: boolean }
+> {
+  const customerRef = doc(db, LOYALTY_CUSTOMERS, params.barcodeId);
+  const settingsRef = doc(db, LOYALTY_SETTINGS, 'default');
+  return runTransaction(db, async (tx) => {
+    const customerSnap = await tx.get(customerRef);
+    if (!customerSnap.exists()) {
+      return { ok: false as const, error: `Código no registrado: no hay cliente con ${params.barcodeId}.` };
+    }
+    const settingsSnap = await tx.get(settingsRef);
+    const settings = settingsSnap.exists()
+      ? normalizeLoyaltySettings(settingsSnap.data() as LoyaltySettings)
+      : defaultLoyaltySettings();
+    const customer = { ...(customerSnap.data() as LoyaltyCustomer), id: customerSnap.id };
+    const applied = applyLoyaltyAttendance({
+      customer,
+      settings,
+      lateDecision: params.lateDecision,
+      allowDuplicateToday: params.allowDuplicateToday,
+      operatorName: params.operatorName,
+      branchId: params.branchId,
+      branchName: params.branchName
+    });
+    if (applied.ok === false) return applied;
+
+    const payment: LoyaltyPayment = { ...applied.payment, id: newUniqueId('ABO') };
+    tx.set(customerRef, cleanForFirestore(applied.customer));
+    tx.set(doc(db, LOYALTY_PAYMENTS, payment.id), cleanForFirestore(payment));
+    let reward: LoyaltyReward | null = null;
+    if (applied.reward) {
+      reward = { ...applied.reward, id: newUniqueId('REG') };
+      tx.set(doc(db, LOYALTY_REWARDS, reward.id), cleanForFirestore(reward));
+    }
+    return { ok: true as const, customer: applied.customer, reward, notes: applied.payment.notes };
+  });
+}
+
+export async function saveLoyaltyRewardPhoto(rewardId: string, photoDataUrl: string): Promise<void> {
+  const ref = doc(db, LOYALTY_REWARDS, rewardId);
+  const snap = await getDoc(ref);
+  if (!snap.exists()) throw new Error('No se encontró el premio.');
+  const current = snap.data() as LoyaltyReward;
+  await setDoc(
+    ref,
+    cleanForFirestore({
+      ...current,
+      id: rewardId,
+      photoDataUrl,
+      photoUploadedAt: new Date().toISOString(),
+      status: 'entregado',
+      deliveredAt: new Date().toISOString()
+    }),
+    { merge: true }
+  );
+}

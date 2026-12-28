@@ -17,6 +17,7 @@ export const ALL_MODULE_IDS: ModuleId[] = [
   'inventory',
   'purchases',
   'pos',
+  'fidelidad',
   'settings'
 ];
 
@@ -28,10 +29,12 @@ export const MODULE_OPTIONS: { id: ModuleId; label: string }[] = [
   { id: 'inventory', label: 'Inventario' },
   { id: 'purchases', label: 'Compras' },
   { id: 'pos', label: 'Punto de venta' },
+  { id: 'fidelidad', label: 'Fidelidad' },
   { id: 'settings', label: 'Usuarios' }
 ];
 
-const MANAGER_MODULES: ModuleId[] = ['pos', 'inventory', 'sales', 'repairs', 'credicelDashboard'];
+const MANAGER_MODULES: ModuleId[] = ['pos', 'inventory', 'sales', 'repairs', 'credicelDashboard', 'fidelidad'];
+const LEGACY_MANAGER_MODULES: ModuleId[] = ['pos', 'inventory', 'sales', 'repairs', 'credicelDashboard'];
 const ADMIN_ONLY_MODULES: ModuleId[] = ['purchases', 'executive', 'settings'];
 
 export function normalizeRole(role?: string): AppRole {
@@ -64,7 +67,7 @@ export function defaultModulesForRole(role?: string): ModuleId[] {
   const normalized = normalizeRole(role);
   if (normalized === 'admin') return [...ALL_MODULE_IDS];
   if (normalized === 'manager') return [...MANAGER_MODULES];
-  return ['pos'];
+  return ['pos', 'fidelidad'];
 }
 
 export function sanitizeModuleIds(moduleIds: unknown, role?: string): ModuleId[] {
@@ -81,8 +84,26 @@ export function resolvedModuleIds(
 ): ModuleId[] {
   if (!operator) return ['pos'];
   const listed = sanitizeModuleIds(operator.moduleIds, operator.role);
-  if (listed.length > 0) return listed;
+  if (listed.length > 0) return withNewFidelidadModule(listed, operator.role);
   return defaultModulesForRole(operator.role);
+}
+
+/** Quien ya tenía el menú de siempre recibe Fidelidad sin volver a marcar usuarios. */
+function withNewFidelidadModule(listed: ModuleId[], role?: string): ModuleId[] {
+  if (listed.includes('fidelidad')) return listed;
+  const normalized = normalizeRole(role);
+  if (normalized === 'cashier' && listed.length === 1 && listed[0] === 'pos') return ['pos', 'fidelidad'];
+  if (normalized === 'manager' && sameModules(listed, LEGACY_MANAGER_MODULES)) return [...listed, 'fidelidad'];
+  if (normalized === 'admin') {
+    const previous = ALL_MODULE_IDS.filter((id) => id !== 'fidelidad');
+    if (sameModules(listed, previous)) return [...listed, 'fidelidad'];
+  }
+  return listed;
+}
+
+function sameModules(listed: ModuleId[], expected: ModuleId[]): boolean {
+  if (listed.length !== expected.length) return false;
+  return expected.every((id) => listed.includes(id));
 }
 
 export function canOpenModule(
@@ -99,7 +120,7 @@ export function canOpenModule(
   if (normalized === 'admin') return true;
   if (ADMIN_ONLY_MODULES.includes(moduleId)) return false;
   if (normalized === 'manager') return MANAGER_MODULES.includes(moduleId);
-  return moduleId === 'pos';
+  return moduleId === 'pos' || moduleId === 'fidelidad';
 }
 
 export function defaultModuleForRole(role?: string): ModuleId {

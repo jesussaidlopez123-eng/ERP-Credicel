@@ -30,7 +30,8 @@ const cashier: Operator = {
 
 assert.equal(canOpenModule(cashier, 'pos'), true);
 assert.equal(canOpenModule(cashier, 'inventory'), false);
-assert.deepEqual(resolvedModuleIds(cashier), ['pos']);
+assert.deepEqual(resolvedModuleIds(cashier), ['pos', 'fidelidad']);
+assert.equal(canOpenModule(cashier, 'fidelidad'), true);
 
 const cashierWithInventory: Operator = {
   ...cashier,

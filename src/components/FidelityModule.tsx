@@ -1,0 +1,733 @@
+import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
+import JsBarcode from 'jsbarcode';
+import type { Branch, Operator } from '../types';
+import { normalizeRole } from '../lib/roles';
+import { parseLoyaltyBarcode } from '../lib/loyaltyBarcode';
+import { compressLoyaltyPhoto } from '../lib/loyaltyPhoto';
+import {
+  defaultLoyaltySettings,
+  delayedWeeks,
+  evaluatePunctuality,
+  nextGiftThreshold,
+  punctualityLabel,
+  type LoyaltyCustomer,
+  type LoyaltyGiftTier,
+  type LoyaltyPlatform,
+  type LoyaltyReward,
+  type LoyaltySettings
+} from '../lib/loyaltyRules';
+import {
+  createLoyaltyCustomer,
+  registerLoyaltyAttendance,
+  reserveLoyaltyCardCodes,
+  saveLoyaltyRewardPhoto,
+  saveLoyaltySettings,
+  subscribeLoyaltyCustomers,
+  subscribeLoyaltyRewards,
+  subscribeLoyaltySettings
+} from '../lib/loyaltyStore';
+import { downloadXlsx } from '../lib/xlsxMinimal';
+import { safeDateIsoKey, todayCashDateKey } from '../lib/dateUtils';
+
+type Tab = 'recepcion' | 'alta' | 'evidencias' | 'registro' | 'regalos' | 'tarjetas';
+
+type Props = {
+  currentBranch: Branch;
+  currentOperator: Operator;
+};
+
+const pesos = (value: number) =>
+  new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' }).format(value || 0);
+
+export default function FidelityModule({ currentBranch, currentOperator }: Props) {
+  const isAdmin = normalizeRole(currentOperator.role) === 'admin';
+  const [tab, setTab] = useState<Tab>('recepcion');
+  const [customers, setCustomers] = useState<LoyaltyCustomer[]>([]);
+  const [rewards, setRewards] = useState<LoyaltyReward[]>([]);
+  const [settings, setSettings] = useState<LoyaltySettings | null>(null);
+  const [loadError, setLoadError] = useState('');
+
+  useEffect(() => {
+    const fail = (err: unknown) => {
+      console.error('[Fidelidad]', err);
+      setLoadError('No se pudo leer Fidelidad. Si acaba de publicarse, falta actualizar las reglas de la nube.');
+    };
+    const stopCustomers = subscribeLoyaltyCustomers(setCustomers, fail);
+    const stopRewards = subscribeLoyaltyRewards(setRewards, fail);
+    const stopSettings = subscribeLoyaltySettings(setSettings, (err) => {
+      fail(err);
+      setSettings(defaultLoyaltySettings());
+    });
+    return () => {
+      stopCustomers();
+      stopRewards();
+      stopSettings();
+    };
+  }, []);
+
+  const tabs: { id: Tab; label: string; admin?: boolean }[] = [
+    { id: 'recepcion', label: 'Recepción de abono' },
+    { id: 'alta', label: 'Alta' },
+    { id: 'evidencias', label: 'Evidencias' },
+    { id: 'registro', label: 'Registro', admin: true },
+    { id: 'regalos', label: 'Regalos', admin: true },
+    { id: 'tarjetas', label: 'Tarjetas', admin: true }
+  ];
+
+  return (
+    <div className="h-full overflow-y-auto bg-[#f6f7f9] text-slate-900">
+      <div className="p-3 sm:p-5 space-y-3">
+        <div>
+          <h1 className="text-lg font-semibold tracking-tight">Fidelidad</h1>
+          <p className="text-xs text-slate-500">Asistencia de abonos, rachas y regalos. No cobra ni mueve la caja.</p>
+        </div>
+        <div className="flex gap-1 overflow-x-auto pb-1">
+          {tabs
+            .filter((item) => !item.admin || isAdmin)
+            .map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setTab(item.id)}
+                className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-medium ${
+                  tab === item.id ? 'bg-slate-900 text-white' : 'bg-white border border-slate-200 text-slate-600'
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+        </div>
+        {loadError && <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">{loadError}</p>}
+        {!settings ? (
+          <p className="text-sm text-slate-500">Cargando fidelidad…</p>
+        ) : tab === 'recepcion' ? (
+          <ReceptionPanel
+            customers={customers}
+            settings={settings}
+            rewards={rewards}
+            branch={currentBranch}
+            operator={currentOperator}
+          />
+        ) : tab === 'alta' ? (
+          <AltaPanel customers={customers} branch={currentBranch} operator={currentOperator} />
+        ) : tab === 'evidencias' ? (
+          <EvidencePanel rewards={rewards} />
+        ) : tab === 'registro' ? (
+          <RegistroPanel customers={customers} rewards={rewards} settings={settings} />
+        ) : tab === 'regalos' ? (
+          <GiftsPanel settings={settings} />
+        ) : (
+          <CardsPanel />
+        )}
+      </div>
+    </div>
+  );
+}
+
+function ReceptionPanel({
+  customers,
+  settings,
+  rewards,
+  branch,
+  operator
+}: {
+  customers: LoyaltyCustomer[];
+  settings: LoyaltySettings;
+  rewards: LoyaltyReward[];
+  branch: Branch;
+  operator: Operator;
+}) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [draft, setDraft] = useState('');
+  const [customer, setCustomer] = useState<LoyaltyCustomer | null>(null);
+  const [message, setMessage] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [lateAsk, setLateAsk] = useState(false);
+  const [dupAsk, setDupAsk] = useState(false);
+  const [won, setWon] = useState<LoyaltyReward | null>(null);
+
+  useEffect(() => {
+    inputRef.current?.focus();
+  }, [customer, won]);
+
+  const live = customer ? customers.find((row) => row.barcodeId === customer.barcodeId) || customer : null;
+  const punctuality = live ? evaluatePunctuality(new Date(), settings, live.lastPaymentAt || null) : null;
+
+  const lookup = (raw: string) => {
+    const parsed = parseLoyaltyBarcode(raw);
+    if (parsed.ok === false) {
+      setCustomer(null);
+      setMessage(parsed.error);
+      return;
+    }
+    const found = customers.find((row) => row.barcodeId === parsed.barcodeId);
+    if (!found) {
+      setCustomer(null);
+      setMessage(`Código no registrado: no hay cliente con ${parsed.barcodeId}. Si la tarjeta es nueva, dala de alta.`);
+      return;
+    }
+    setCustomer(found);
+    setMessage('');
+    setLateAsk(false);
+    setDupAsk(false);
+  };
+
+  const mark = async (opts?: { lateDecision?: 'KEEP' | 'RESET'; allowDuplicateToday?: boolean }) => {
+    if (!live || busy) return;
+    setBusy(true);
+    try {
+      const result = await registerLoyaltyAttendance({
+        barcodeId: live.barcodeId,
+        lateDecision: opts?.lateDecision,
+        allowDuplicateToday: opts?.allowDuplicateToday,
+        operatorName: operator.name,
+        branchId: branch.id,
+        branchName: branch.name
+      });
+      if (result.ok === false) {
+        setMessage(result.error);
+        setLateAsk(Boolean(result.needsLateDecision));
+        setDupAsk(Boolean(result.needsDuplicateConfirm));
+        return;
+      }
+      setCustomer(result.customer);
+      setMessage(result.notes);
+      setLateAsk(false);
+      setDupAsk(false);
+      setDraft('');
+      if (result.reward) setWon(result.reward);
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : 'No se pudo registrar el abono.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3">
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          lookup(draft);
+        }}
+      >
+        <label className="block text-xs font-medium text-slate-500">Escanea la tarjeta</label>
+        <input
+          ref={inputRef}
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-3 text-lg font-mono"
+          placeholder="CRD-000123"
+          autoComplete="off"
+        />
+      </form>
+      {message && <p className="text-sm text-slate-700">{message}</p>}
+      {live && punctuality && (
+        <div className="rounded-xl border border-slate-200 p-3 space-y-2">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <p className="text-base font-semibold">{live.fullName}</p>
+              <p className="text-xs text-slate-500 font-mono">{live.barcodeId}</p>
+            </div>
+            <p className="text-2xl font-semibold tabular-nums">{live.currentStreak}</p>
+          </div>
+          <p className="text-xs text-slate-600">
+            {live.phone} · {live.platform} · {live.model} · IMEI {live.imei}
+          </p>
+          <p className="text-xs text-slate-600">
+            Abono {pesos(live.installmentAmount)} · {live.paidInstallments} abonos · siguiente regalo en{' '}
+            {nextGiftThreshold(live.currentStreak, settings) ?? '—'}
+          </p>
+          <p className={`text-xs font-medium ${punctuality.isOnTime ? 'text-emerald-700' : 'text-amber-800'}`}>
+            {punctualityLabel(punctuality)}
+          </p>
+          {live.lastPaymentAt && (
+            <p className="text-xs text-slate-500">
+              Último abono {safeDateIsoKey(live.lastPaymentAt)} · {live.lastPaymentBy || 'Sin dato'}
+            </p>
+          )}
+          {lateAsk ? (
+            <div className="flex flex-wrap gap-2">
+              <button type="button" disabled={busy} onClick={() => mark({ lateDecision: 'KEEP' })} className="rounded-lg bg-slate-900 px-3 py-2 text-xs text-white">
+                Conservar racha
+              </button>
+              <button type="button" disabled={busy} onClick={() => mark({ lateDecision: 'RESET' })} className="rounded-lg border border-slate-300 px-3 py-2 text-xs">
+                Reiniciar racha
+              </button>
+            </div>
+          ) : dupAsk ? (
+            <button type="button" disabled={busy} onClick={() => mark({ allowDuplicateToday: true, lateDecision: punctuality.isOnTime ? undefined : 'KEEP' })} className="rounded-lg bg-amber-700 px-3 py-2 text-xs text-white">
+              Sí, registrar otro abono hoy
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                if (window.confirm(`¿Confirmar abono de ${live.fullName}?`)) void mark();
+              }}
+              className="rounded-lg bg-slate-900 px-4 py-2 text-sm text-white disabled:opacity-50"
+            >
+              {busy ? 'Guardando…' : 'Marcar abono'}
+            </button>
+          )}
+        </div>
+      )}
+      {won && (
+        <WinPhoto
+          reward={rewards.find((row) => row.id === won.id) || won}
+          onClose={() => setWon(null)}
+        />
+      )}
+    </section>
+  );
+}
+
+function WinPhoto({ reward, onClose }: { reward: LoyaltyReward; onClose: () => void }) {
+  const [error, setError] = useState('');
+  const upload = async (file?: File | null) => {
+    if (!file) return;
+    try {
+      const photo = await compressLoyaltyPhoto(file);
+      await saveLoyaltyRewardPhoto(reward.id, photo);
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo subir la foto.');
+    }
+  };
+  return (
+    <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 space-y-2">
+      <p className="text-sm font-semibold text-emerald-950">El cliente ganó</p>
+      <p className="text-lg font-semibold">{reward.customerName}</p>
+      <p className="text-sm">{reward.rewardName}</p>
+      <label className="inline-flex rounded-lg bg-slate-900 px-3 py-2 text-xs text-white cursor-pointer">
+        Subir foto
+        <input type="file" accept="image/*" capture="environment" className="hidden" onChange={(event) => void upload(event.target.files?.[0])} />
+      </label>
+      <button type="button" onClick={onClose} className="ml-2 text-xs underline">
+        Subir después
+      </button>
+      {error && <p className="text-xs text-rose-700">{error}</p>}
+    </div>
+  );
+}
+
+function AltaPanel({
+  customers,
+  branch,
+  operator
+}: {
+  customers: LoyaltyCustomer[];
+  branch: Branch;
+  operator: Operator;
+}) {
+  const [barcode, setBarcode] = useState('');
+  const [ready, setReady] = useState(false);
+  const [form, setForm] = useState({
+    fullName: '',
+    phone: '',
+    platform: 'PAYJOY' as LoyaltyPlatform,
+    model: '',
+    imei: '',
+    tagCurp: '',
+    installmentAmount: '',
+    totalWeeks: ''
+  });
+  const [message, setMessage] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const scan = (event: FormEvent) => {
+    event.preventDefault();
+    const parsed = parseLoyaltyBarcode(barcode);
+    if (parsed.ok === false) {
+      setMessage(parsed.error);
+      return;
+    }
+    if (customers.some((row) => row.barcodeId === parsed.barcodeId)) {
+      setMessage(`La tarjeta ${parsed.barcodeId} ya está dada de alta.`);
+      return;
+    }
+    setBarcode(parsed.barcodeId);
+    setReady(true);
+    setMessage('');
+  };
+
+  const save = async (event: FormEvent) => {
+    event.preventDefault();
+    const amount = Number(form.installmentAmount);
+    const weeks = Number(form.totalWeeks);
+    if (!form.fullName.trim() || !form.phone.trim() || !form.model.trim() || !form.imei.trim() || !form.tagCurp.trim()) {
+      setMessage('Completa nombre, número, modelo, IMEI y TAG/CURP.');
+      return;
+    }
+    if (!(amount > 0) || !Number.isInteger(weeks) || weeks < 1) {
+      setMessage('El monto de abono y las semanas totales son obligatorios.');
+      return;
+    }
+    if (form.imei.replace(/\D/g, '').length !== 15 && !window.confirm('El IMEI no tiene 15 dígitos. ¿Guardar de todos modos?')) {
+      return;
+    }
+    setBusy(true);
+    try {
+      const now = new Date().toISOString();
+      await createLoyaltyCustomer({
+        id: barcode,
+        barcodeId: barcode,
+        fullName: form.fullName.trim(),
+        phone: form.phone.trim(),
+        platform: form.platform,
+        model: form.model.trim(),
+        imei: form.imei.trim(),
+        tagCurp: form.tagCurp.trim(),
+        installmentAmount: amount,
+        totalWeeks: weeks,
+        currentStreak: 0,
+        paidInstallments: 0,
+        status: 'activo',
+        branchId: branch.id,
+        branchName: branch.name,
+        createdByName: operator.name,
+        createdAt: now,
+        updatedAt: now
+      });
+      setMessage(`Cliente dado de alta: ${barcode}`);
+      setReady(false);
+      setBarcode('');
+      setForm({
+        fullName: '',
+        phone: '',
+        platform: 'PAYJOY',
+        model: '',
+        imei: '',
+        tagCurp: '',
+        installmentAmount: '',
+        totalWeeks: ''
+      });
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : 'No se pudo guardar el alta.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3">
+      {!ready ? (
+        <form onSubmit={scan} className="space-y-2">
+          <label className="block text-xs font-medium text-slate-500">Escanea la tarjeta nueva</label>
+          <input
+            value={barcode}
+            onChange={(event) => setBarcode(event.target.value)}
+            className="w-full rounded-xl border border-slate-300 px-3 py-3 text-lg font-mono"
+            placeholder="CRD-000123"
+            autoFocus
+          />
+          <button type="submit" className="rounded-lg bg-slate-900 px-3 py-2 text-xs text-white">
+            Continuar
+          </button>
+        </form>
+      ) : (
+        <form onSubmit={save} className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <p className="sm:col-span-2 text-sm font-mono">{barcode}</p>
+          <Field label="Nombre" value={form.fullName} onChange={(fullName) => setForm({ ...form, fullName })} />
+          <Field label="Número" value={form.phone} onChange={(phone) => setForm({ ...form, phone })} />
+          <label className="text-xs text-slate-500">
+            Plataforma
+            <select
+              value={form.platform}
+              onChange={(event) => setForm({ ...form, platform: event.target.value as LoyaltyPlatform })}
+              className="mt-1 w-full rounded-lg border border-slate-300 px-2 py-2 text-sm text-slate-900"
+            >
+              <option value="PAYJOY">PAYJOY</option>
+              <option value="KREDIYA">KREDIYA</option>
+            </select>
+          </label>
+          <Field label="Modelo" value={form.model} onChange={(model) => setForm({ ...form, model })} />
+          <Field label="IMEI" value={form.imei} onChange={(imei) => setForm({ ...form, imei })} />
+          <Field label="TAG/CURP" value={form.tagCurp} onChange={(tagCurp) => setForm({ ...form, tagCurp })} />
+          <Field label="Monto de abono" value={form.installmentAmount} onChange={(installmentAmount) => setForm({ ...form, installmentAmount })} />
+          <Field label="Semanas totales" value={form.totalWeeks} onChange={(totalWeeks) => setForm({ ...form, totalWeeks })} />
+          <div className="sm:col-span-2 flex gap-2">
+            <button type="submit" disabled={busy} className="rounded-lg bg-slate-900 px-3 py-2 text-xs text-white">
+              {busy ? 'Guardando…' : 'Guardar alta'}
+            </button>
+            <button type="button" onClick={() => setReady(false)} className="rounded-lg border border-slate-300 px-3 py-2 text-xs">
+              Otra tarjeta
+            </button>
+          </div>
+        </form>
+      )}
+      {message && <p className="text-sm text-slate-700">{message}</p>}
+    </section>
+  );
+}
+
+function Field({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
+  return (
+    <label className="text-xs text-slate-500">
+      {label}
+      <input
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        className="mt-1 w-full rounded-lg border border-slate-300 px-2 py-2 text-sm text-slate-900"
+      />
+    </label>
+  );
+}
+
+function EvidencePanel({ rewards }: { rewards: LoyaltyReward[] }) {
+  const today = todayCashDateKey();
+  const pending = rewards.filter((row) => safeDateIsoKey(row.unlockedAt) === today && !row.photoDataUrl);
+  const [error, setError] = useState('');
+  if (pending.length === 0) {
+    return <p className="rounded-2xl border border-slate-200 bg-white p-4 text-sm text-slate-500">No hay premios de hoy pendientes de foto.</p>;
+  }
+  return (
+    <div className="space-y-2">
+      {pending.map((reward) => (
+        <div key={reward.id} className="rounded-2xl border border-slate-200 bg-white p-4">
+          <p className="text-sm font-semibold">{reward.customerName}</p>
+          <p className="text-xs text-slate-500">
+            {reward.rewardName} · {reward.branchName} · {reward.unlockedByName}
+          </p>
+          <label className="mt-2 inline-flex rounded-lg bg-slate-900 px-3 py-2 text-xs text-white cursor-pointer">
+            Subir foto
+            <input
+              type="file"
+              accept="image/*"
+              capture="environment"
+              className="hidden"
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                if (!file) return;
+                void compressLoyaltyPhoto(file)
+                  .then((photo) => saveLoyaltyRewardPhoto(reward.id, photo))
+                  .catch((err) => setError(err instanceof Error ? err.message : 'No se pudo subir la foto.'));
+              }}
+            />
+          </label>
+        </div>
+      ))}
+      {error && <p className="text-xs text-rose-700">{error}</p>}
+    </div>
+  );
+}
+
+function RegistroPanel({
+  customers,
+  rewards,
+  settings
+}: {
+  customers: LoyaltyCustomer[];
+  rewards: LoyaltyReward[];
+  settings: LoyaltySettings;
+}) {
+  const [query, setQuery] = useState('');
+  const rows = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    if (!needle) return customers;
+    return customers.filter((row) =>
+      [row.barcodeId, row.fullName, row.phone, row.platform, row.model, row.imei, row.tagCurp, row.createdByName]
+        .join(' ')
+        .toLowerCase()
+        .includes(needle)
+    );
+  }, [customers, query]);
+
+  const exportRows = () => {
+    downloadXlsx(`registro-fidelidad-${todayCashDateKey()}.xlsx`, [
+      {
+        name: 'Registro',
+        rows: [
+          ['Código', 'Nombre', 'Número', 'Plataforma', 'Modelo', 'IMEI', 'TAG/CURP', 'Abono', 'Semanas', 'Racha', 'Abonos', 'Atrasadas', 'Alta', 'Fecha'],
+          ...rows.map((row) => [
+            row.barcodeId,
+            row.fullName,
+            row.phone,
+            row.platform,
+            row.model,
+            row.imei,
+            row.tagCurp,
+            row.installmentAmount,
+            row.totalWeeks,
+            row.currentStreak,
+            row.paidInstallments,
+            delayedWeeks({ createdAt: row.createdAt, lastPaymentAt: row.lastPaymentAt, cycleDays: settings.cycleDays, status: row.status }),
+            row.createdByName,
+            safeDateIsoKey(row.createdAt)
+          ])
+        ]
+      }
+    ]);
+  };
+
+  return (
+    <section className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
+      <div className="p-3 flex flex-col sm:flex-row gap-2">
+        <input
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="Buscar código, nombre, IMEI…"
+          className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm"
+        />
+        <button type="button" onClick={exportRows} className="rounded-lg border border-slate-300 px-3 py-2 text-xs">
+          Excel
+        </button>
+      </div>
+      {rows.length === 0 ? (
+        <p className="px-3 pb-4 text-sm text-slate-500">No hay clientes en el registro.</p>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="min-w-full text-xs">
+            <thead className="bg-slate-50 text-slate-500">
+              <tr>
+                {['Código', 'Nombre', 'Racha', 'Abonos', 'Atrasadas', 'Plataforma', 'Alta'].map((label) => (
+                  <th key={label} className="px-3 py-2 text-left font-medium">
+                    {label}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => (
+                <tr key={row.id} className="border-t border-slate-100">
+                  <td className="px-3 py-2 font-mono">{row.barcodeId}</td>
+                  <td className="px-3 py-2">
+                    {row.fullName}
+                    <span className="block text-slate-400">{row.phone}</span>
+                  </td>
+                  <td className="px-3 py-2 tabular-nums">{row.currentStreak}</td>
+                  <td className="px-3 py-2 tabular-nums">{row.paidInstallments}</td>
+                  <td className="px-3 py-2 tabular-nums">
+                    {delayedWeeks({ createdAt: row.createdAt, lastPaymentAt: row.lastPaymentAt, cycleDays: settings.cycleDays, status: row.status })}
+                  </td>
+                  <td className="px-3 py-2">{row.platform}</td>
+                  <td className="px-3 py-2">{row.createdByName}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <p className="px-3 py-2 text-[11px] text-slate-400">{rewards.length} regalos registrados</p>
+    </section>
+  );
+}
+
+function GiftsPanel({ settings }: { settings: LoyaltySettings }) {
+  const [draft, setDraft] = useState(settings);
+  const [message, setMessage] = useState('');
+  useEffect(() => setDraft(settings), [settings]);
+
+  const save = async () => {
+    const marks = draft.gifts.map((gift) => gift.marksRequired).filter((value): value is number => value != null);
+    for (let i = 1; i < marks.length; i += 1) {
+      if (marks[i] <= marks[i - 1]) {
+        setMessage('Las marcas de los regalos activos deben ir en orden creciente.');
+        return;
+      }
+    }
+    try {
+      await saveLoyaltySettings(draft);
+      setMessage('Regalos guardados.');
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : 'No se pudieron guardar los regalos.');
+    }
+  };
+
+  return (
+    <section className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3">
+      <div className="grid grid-cols-2 gap-2">
+        <Field label="Días del ciclo" value={String(draft.cycleDays)} onChange={(value) => setDraft({ ...draft, cycleDays: Number(value) || 7 })} />
+        <Field label="Días de gracia" value={String(draft.graceDays)} onChange={(value) => setDraft({ ...draft, graceDays: Number(value) || 0 })} />
+      </div>
+      {draft.gifts.map((gift, index) => (
+        <div key={gift.slot} className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <Field
+            label={`Regalo ${gift.slot}`}
+            value={gift.name}
+            onChange={(name) => updateGift(index, { name })}
+          />
+          <Field label="Descripción" value={gift.description} onChange={(description) => updateGift(index, { description })} />
+          <Field
+            label="Marcas (vacío = apagado)"
+            value={gift.marksRequired == null ? '' : String(gift.marksRequired)}
+            onChange={(value) => updateGift(index, { marksRequired: value.trim() ? Number(value) : null })}
+          />
+        </div>
+      ))}
+      <button type="button" onClick={() => void save()} className="rounded-lg bg-slate-900 px-3 py-2 text-xs text-white">
+        Guardar
+      </button>
+      {message && <p className="text-xs text-slate-600">{message}</p>}
+    </section>
+  );
+
+  function updateGift(index: number, patch: Partial<LoyaltyGiftTier>) {
+    setDraft({
+      ...draft,
+      gifts: draft.gifts.map((gift, giftIndex) => (giftIndex === index ? { ...gift, ...patch } : gift))
+    });
+  }
+}
+
+function CardsPanel() {
+  const [quantity, setQuantity] = useState('20');
+  const [codes, setCodes] = useState<string[]>([]);
+  const [message, setMessage] = useState('');
+
+  const generate = async () => {
+    try {
+      const next = await reserveLoyaltyCardCodes(Number(quantity) || 1);
+      setCodes(next);
+      setMessage(`${next.length} tarjetas reservadas, de ${next[0]} a ${next[next.length - 1]}.`);
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : 'No se pudieron reservar las tarjetas.');
+    }
+  };
+
+  const printCodes = () => {
+    const popup = window.open('', '_blank', 'noopener,noreferrer,width=900,height=700');
+    if (!popup) {
+      setMessage('El navegador bloqueó la ventana de impresión.');
+      return;
+    }
+    const cards = codes
+      .map((code) => {
+        const canvas = document.createElement('canvas');
+        JsBarcode(canvas, code, { format: 'CODE128', displayValue: true, height: 48, margin: 0, fontSize: 14 });
+        return `<div class="card"><img src="${canvas.toDataURL('image/png')}" alt="${code}" /></div>`;
+      })
+      .join('');
+    popup.document.write(`<!doctype html><html><head><title>Tarjetas</title><style>
+      body{font-family:sans-serif;margin:16px}
+      .grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
+      .card{border:1px solid #ccc;border-radius:12px;padding:12px;text-align:center}
+      img{max-width:100%}
+    </style></head><body><div class="grid">${cards}</div><script>window.print()</script></body></html>`);
+    popup.document.close();
+  };
+
+  return (
+    <section className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3">
+      <p className="text-sm text-slate-600">Reserva códigos CRD y imprímelos. El cliente se da de alta al escanear la tarjeta.</p>
+      <div className="flex gap-2">
+        <input
+          value={quantity}
+          onChange={(event) => setQuantity(event.target.value)}
+          className="w-24 rounded-lg border border-slate-300 px-2 py-2 text-sm"
+        />
+        <button type="button" onClick={() => void generate()} className="rounded-lg bg-slate-900 px-3 py-2 text-xs text-white">
+          Reservar
+        </button>
+        {codes.length > 0 && (
+          <button type="button" onClick={printCodes} className="rounded-lg border border-slate-300 px-3 py-2 text-xs">
+            Imprimir
+          </button>
+        )}
+      </div>
+      {message && <p className="text-xs text-slate-600">{message}</p>}
+      {codes.length > 0 && <p className="text-xs font-mono text-slate-500">{codes.join(' · ')}</p>}
+    </section>
+  );
+}

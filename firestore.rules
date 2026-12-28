@@ -332,6 +332,25 @@ service cloud.firestore {
     match /agendaTasks/{id} {
       allow read, write: if isManager();
     }
+    match /loyaltyCustomers/{id} {
+      allow read, write: if isPosUser();
+    }
+    match /loyaltyPayments/{id} {
+      allow read, create: if isPosUser();
+      allow update, delete: if isAdmin();
+    }
+    match /loyaltyRewards/{id} {
+      allow read, write: if isPosUser();
+    }
+    match /loyaltySettings/{id} {
+      allow read: if isPosUser();
+      allow create: if isPosUser();
+      allow update: if isAdmin()
+        || (isPosUser()
+            && request.resource.data.diff(resource.data).affectedKeys()
+                .hasOnly(['nextCardSequence', 'updatedAt']));
+      allow delete: if isAdmin();
+    }
 
     match /{document=**} {
       allow read, write: if false;
