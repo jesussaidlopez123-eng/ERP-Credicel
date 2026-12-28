@@ -1,4 +1,5 @@
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import JsBarcode from 'jsbarcode';
 import type { Branch, Operator } from '../types';
 import { normalizeRole } from '../lib/roles';
@@ -124,7 +125,7 @@ export default function FidelityModule({ currentBranch, currentOperator }: Props
         ) : visibleTab === 'alta' ? (
           <AltaPanel customers={customers} branch={currentBranch} operator={currentOperator} />
         ) : visibleTab === 'evidencias' ? (
-          <EvidencePanel rewards={rewards} branch={currentBranch} />
+          <EvidencePanel rewards={rewards} customers={customers} branch={currentBranch} />
         ) : visibleTab === 'registro' ? (
           <RegistroPanel customers={customers} rewards={rewards} settings={settings} loadError={loadError} onCustomers={setCustomers} />
         ) : visibleTab === 'regalos' ? (
@@ -298,12 +299,16 @@ function ReceptionPanel({
 
 function WinPhoto({ reward, onClose }: { reward: LoyaltyReward; onClose: () => void }) {
   const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
   const upload = async (photo: string) => {
+    setSaving(true);
+    setError('');
     try {
       await saveLoyaltyRewardPhoto(reward.id, photo);
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo subir la foto.');
+      setSaving(false);
     }
   };
   return (
@@ -311,7 +316,11 @@ function WinPhoto({ reward, onClose }: { reward: LoyaltyReward; onClose: () => v
       <p className="text-sm font-semibold text-emerald-950">El cliente ganó</p>
       <p className="text-lg font-semibold">{reward.customerName}</p>
       <p className="text-sm">{reward.rewardName}</p>
-      <LoyaltyCameraCapture label="Foto del premio" onPhoto={(photo) => void upload(photo)} onError={setError} />
+      {saving ? (
+        <p className="text-xs text-slate-600">Guardando la foto…</p>
+      ) : (
+        <LoyaltyCameraCapture label="Foto del premio" onPhoto={(photo) => void upload(photo)} onError={setError} />
+      )}
       <button type="button" onClick={onClose} className="ml-2 text-xs underline">
         Subir después
       </button>
@@ -553,38 +562,165 @@ function Field({ label, value, onChange }: { label: string; value: string; onCha
   );
 }
 
-function EvidencePanel({ rewards, branch }: { rewards: LoyaltyReward[]; branch: Branch }) {
-  const pending = rewards
-    .filter((row) => !row.photoDataUrl && row.status !== 'entregado')
-    .filter((row) => branch.id === 'all' || !row.branchId || row.branchId === branch.id)
-    .sort((a, b) => (a.unlockedAt || '').localeCompare(b.unlockedAt || ''));
+function EvidencePanel({
+  rewards,
+  customers,
+  branch
+}: {
+  rewards: LoyaltyReward[];
+  customers: LoyaltyCustomer[];
+  branch: Branch;
+}) {
+  const [query, setQuery] = useState('');
   const [error, setError] = useState('');
-  if (pending.length === 0) {
-    return <p className="rounded-2xl border border-slate-200 bg-white p-4 text-sm text-slate-500">No hay premios pendientes de foto.</p>;
-  }
+  const [message, setMessage] = useState('');
+  const [savingId, setSavingId] = useState('');
+  const [replacingId, setReplacingId] = useState('');
+  const [viewing, setViewing] = useState<LoyaltyReward | null>(null);
+
+  const visible = useMemo(() => {
+    const branchOf = new Map(customers.map((row) => [row.barcodeId, row.branchId]));
+    const needle = query.trim().toLowerCase();
+    const parsed = parseLoyaltyBarcode(query);
+    return rewards.filter((row) => {
+      const rewardBranch = !row.branchId || row.branchId === 'all' ? branchOf.get(row.barcodeId) || row.branchId : row.branchId;
+      if (branch.id !== 'all' && rewardBranch && rewardBranch !== 'all' && rewardBranch !== branch.id) return false;
+      if (!needle) return true;
+      if (parsed.ok && row.barcodeId === parsed.barcodeId) return true;
+      return [row.customerName, row.barcodeId, row.rewardName].join(' ').toLowerCase().includes(needle);
+    });
+  }, [rewards, customers, branch.id, query]);
+
+  const pending = visible
+    .filter((row) => !row.photoDataUrl && row.status !== 'entregado')
+    .sort((a, b) => (a.unlockedAt || '').localeCompare(b.unlockedAt || ''));
+  const delivered = visible
+    .filter((row) => Boolean(row.photoDataUrl))
+    .sort((a, b) => (b.photoUploadedAt || b.unlockedAt || '').localeCompare(a.photoUploadedAt || a.unlockedAt || ''));
+
+  const upload = async (reward: LoyaltyReward, photo: string) => {
+    setSavingId(reward.id);
+    setError('');
+    setMessage('');
+    try {
+      await saveLoyaltyRewardPhoto(reward.id, photo);
+      setReplacingId('');
+      setMessage(`Evidencia guardada: ${reward.customerName} · ${reward.rewardName}.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo subir la foto.');
+    } finally {
+      setSavingId('');
+    }
+  };
+
   return (
-    <div className="space-y-2">
-      {pending.map((reward) => (
-        <div key={reward.id} className="rounded-2xl border border-slate-200 bg-white p-4">
-          <p className="text-sm font-semibold">{reward.customerName}</p>
-          <p className="text-xs text-slate-500">
-            {reward.rewardName} · {reward.branchName} · {reward.unlockedByName} · {safeDateIsoKey(reward.unlockedAt)}
-          </p>
-          <div className="mt-2">
-            <LoyaltyCameraCapture
-              label="Foto del premio"
-              onPhoto={(photo) => {
-                void saveLoyaltyRewardPhoto(reward.id, photo).catch((err) =>
-                  setError(err instanceof Error ? err.message : 'No se pudo subir la foto.')
-                );
-              }}
-              onError={setError}
-            />
+    <div className="space-y-3">
+      <section className="rounded-2xl border border-slate-200 bg-white p-4 space-y-2">
+        <h2 className="text-sm font-semibold">Evidencia de entrega de premios</h2>
+        <p className="text-xs text-slate-500">
+          Cuando un cliente gana un premio, aparece aquí para tomarle la foto de la entrega. Al guardar la foto, el premio queda entregado.
+        </p>
+        <input
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="Escanea la tarjeta o busca al cliente"
+          className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+          autoComplete="off"
+        />
+        {message && <p className="text-xs text-emerald-700">{message}</p>}
+        {error && <p className="text-xs text-rose-700">{error}</p>}
+      </section>
+
+      <h3 className="text-xs font-semibold text-slate-600">Pendientes de foto ({pending.length})</h3>
+      {pending.length === 0 ? (
+        <p className="rounded-2xl border border-dashed border-slate-300 bg-white p-4 text-sm text-slate-500">
+          {query.trim()
+            ? 'Ese cliente no tiene premios pendientes de foto.'
+            : 'No hay premios pendientes de foto. Aparecerán aquí cuando un abono puntual desbloquee un premio.'}
+        </p>
+      ) : (
+        pending.map((reward) => (
+          <div key={reward.id} className="rounded-2xl border border-amber-200 bg-white p-4">
+            <p className="text-sm font-semibold">{reward.customerName}</p>
+            <p className="text-xs text-slate-500">
+              {reward.barcodeId} · {reward.rewardName} · {reward.branchName} · {reward.unlockedByName} · {safeDateIsoKey(reward.unlockedAt)}
+            </p>
+            <div className="mt-3 rounded-xl border border-dashed border-slate-300 bg-slate-50 p-3">
+              {savingId === reward.id ? (
+                <p className="text-xs text-slate-600">Guardando la foto…</p>
+              ) : (
+                <LoyaltyCameraCapture
+                  label="Fotografía de la entrega"
+                  onPhoto={(photo) => void upload(reward, photo)}
+                  onError={setError}
+                />
+              )}
+            </div>
           </div>
+        ))
+      )}
+
+      <h3 className="text-xs font-semibold text-slate-600">Evidencias guardadas ({delivered.length})</h3>
+      {delivered.length === 0 ? (
+        <p className="rounded-2xl border border-slate-200 bg-white p-4 text-sm text-slate-500">Todavía no hay fotografías de entrega guardadas.</p>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+          {delivered.map((reward) => (
+            <div key={reward.id} className="rounded-2xl border border-slate-200 bg-white p-3 space-y-2">
+              <button type="button" onClick={() => setViewing(reward)} className="block w-full">
+                <img
+                  src={reward.photoDataUrl}
+                  alt={`Entrega de ${reward.rewardName} a ${reward.customerName}`}
+                  className="h-40 w-full rounded-xl object-cover"
+                />
+              </button>
+              <div>
+                <p className="text-sm font-semibold">{reward.customerName}</p>
+                <p className="text-xs text-slate-500">
+                  {reward.barcodeId} · {reward.rewardName} · {safeDateIsoKey(reward.photoUploadedAt || reward.deliveredAt || reward.unlockedAt)}
+                </p>
+              </div>
+              {savingId === reward.id ? (
+                <p className="text-xs text-slate-600">Guardando la foto…</p>
+              ) : replacingId === reward.id ? (
+                <LoyaltyCameraCapture
+                  label="Nueva fotografía"
+                  onPhoto={(photo) => void upload(reward, photo)}
+                  onError={setError}
+                />
+              ) : (
+                <button type="button" onClick={() => setReplacingId(reward.id)} className="text-xs text-slate-500 underline">
+                  Cambiar foto
+                </button>
+              )}
+            </div>
+          ))}
         </div>
-      ))}
-      {error && <p className="text-xs text-rose-700">{error}</p>}
+      )}
+
+      {viewing?.photoDataUrl && (
+        <PhotoViewer
+          src={viewing.photoDataUrl}
+          title={`${viewing.customerName} · ${viewing.rewardName}`}
+          onClose={() => setViewing(null)}
+        />
+      )}
     </div>
+  );
+}
+
+function PhotoViewer({ src, title, onClose }: { src: string; title: string; onClose: () => void }) {
+  return createPortal(
+    <div className="fixed inset-0 z-[80] flex flex-col bg-slate-950/90 p-4" role="dialog" aria-label={title}>
+      <div className="flex items-center justify-between gap-3 pb-3 text-white">
+        <p className="text-sm font-semibold">{title}</p>
+        <button type="button" onClick={onClose} className="rounded-lg bg-white px-3 py-1.5 text-xs text-slate-900">
+          Cerrar
+        </button>
+      </div>
+      <img src={src} alt={title} className="min-h-0 flex-1 object-contain" />
+    </div>,
+    document.body
   );
 }
 
@@ -605,6 +741,7 @@ function RegistroPanel({
   const [place, setPlace] = useState<'todas' | 'b-matriz' | 'b-huatabampo'>('todas');
   const [importMessage, setImportMessage] = useState('');
   const [importing, setImporting] = useState(false);
+  const [ineView, setIneView] = useState<LoyaltyCustomer | null>(null);
   const rows = useMemo(() => {
     const needle = query.trim().toLowerCase();
     return customers.filter((row) => {
@@ -757,9 +894,9 @@ function RegistroPanel({
                   <td className="px-3 py-2 font-mono">{row.tagCurp || '—'}</td>
                   <td className="px-3 py-2">
                     {row.inePhotoDataUrl ? (
-                      <a href={row.inePhotoDataUrl} target="_blank" rel="noreferrer" className="underline">
+                      <button type="button" onClick={() => setIneView(row)} className="underline">
                         Ver INE
-                      </a>
+                      </button>
                     ) : '—'}
                   </td>
                   <td className="px-3 py-2">{row.platform}</td>
@@ -781,6 +918,9 @@ function RegistroPanel({
         </div>
       )}
       <p className="px-3 py-2 text-[11px] text-slate-400">{rewards.length} regalos registrados</p>
+      {ineView?.inePhotoDataUrl && (
+        <PhotoViewer src={ineView.inePhotoDataUrl} title={`INE de ${ineView.fullName}`} onClose={() => setIneView(null)} />
+      )}
     </section>
   );
 }

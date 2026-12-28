@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { compressLoyaltyPhoto } from '../lib/loyaltyPhoto';
 
 type Props = {
@@ -150,7 +151,7 @@ export default function LoyaltyCameraCapture({ label, photoDataUrl, onPhoto, onE
       )}
       {message && !open && <p className="text-[11px] text-rose-700">{message}</p>}
 
-      {open && (
+      {open && createPortal(
         <div className="fixed inset-0 z-[80] bg-slate-950/90 flex flex-col">
           <div className="flex items-center justify-between px-4 py-3 text-white">
             <p className="text-sm font-semibold">{label}</p>
@@ -178,7 +179,8 @@ export default function LoyaltyCameraCapture({ label, photoDataUrl, onPhoto, onE
               {busy ? 'Guardando…' : 'Capturar'}
             </button>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );
