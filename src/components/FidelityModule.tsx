@@ -1,11 +1,11 @@
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import JsBarcode from 'jsbarcode';
 import type { Branch, Operator } from '../types';
 import { normalizeRole } from '../lib/roles';
 import { parseLoyaltyBarcode } from '../lib/loyaltyBarcode';
 import LoyaltyCameraCapture from './LoyaltyCameraCapture';
 import PayJoyPanel from './PayJoyPanel';
+import LoyaltyCardStudio from './LoyaltyCardStudio';
 import {
   defaultLoyaltySettings,
   delayedWeeks,
@@ -25,7 +25,6 @@ import {
   fetchLoyaltyCustomers,
   importLoyaltyCustomers,
   registerLoyaltyAttendance,
-  reserveLoyaltyCardCodes,
   saveLoyaltyRewardPhoto,
   saveLoyaltySettings,
   subscribeLoyaltyCustomers,
@@ -135,7 +134,7 @@ export default function FidelityModule({ currentBranch, currentOperator }: Props
         ) : visibleTab === 'regalos' ? (
           <GiftsPanel settings={settings} />
         ) : (
-          <CardsPanel />
+          <LoyaltyCardStudio customers={customers} nextCardSequence={settings.nextCardSequence} operatorName={currentOperator.name} />
         )}
       </div>
     </div>
@@ -984,65 +983,4 @@ function GiftsPanel({ settings }: { settings: LoyaltySettings }) {
       gifts: draft.gifts.map((gift, giftIndex) => (giftIndex === index ? { ...gift, ...patch } : gift))
     });
   }
-}
-
-function CardsPanel() {
-  const [quantity, setQuantity] = useState('20');
-  const [codes, setCodes] = useState<string[]>([]);
-  const [message, setMessage] = useState('');
-
-  const generate = async () => {
-    try {
-      const next = await reserveLoyaltyCardCodes(Number(quantity) || 1);
-      setCodes(next);
-      setMessage(`${next.length} tarjetas reservadas, de ${next[0]} a ${next[next.length - 1]}.`);
-    } catch (err) {
-      setMessage(err instanceof Error ? err.message : 'No se pudieron reservar las tarjetas.');
-    }
-  };
-
-  const printCodes = () => {
-    const popup = window.open('', '_blank', 'noopener,noreferrer,width=900,height=700');
-    if (!popup) {
-      setMessage('El navegador bloqueó la ventana de impresión.');
-      return;
-    }
-    const cards = codes
-      .map((code) => {
-        const canvas = document.createElement('canvas');
-        JsBarcode(canvas, code, { format: 'CODE128', displayValue: true, height: 48, margin: 0, fontSize: 14 });
-        return `<div class="card"><img src="${canvas.toDataURL('image/png')}" alt="${code}" /></div>`;
-      })
-      .join('');
-    popup.document.write(`<!doctype html><html><head><title>Tarjetas</title><style>
-      body{font-family:sans-serif;margin:16px}
-      .grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
-      .card{border:1px solid #ccc;border-radius:12px;padding:12px;text-align:center}
-      img{max-width:100%}
-    </style></head><body><div class="grid">${cards}</div><script>window.print()</script></body></html>`);
-    popup.document.close();
-  };
-
-  return (
-    <section className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3">
-      <p className="text-sm text-slate-600">Reserva códigos CRD y imprímelos. Después de la venta, en Alta se escanea ese código.</p>
-      <div className="flex gap-2">
-        <input
-          value={quantity}
-          onChange={(event) => setQuantity(event.target.value)}
-          className="w-24 rounded-lg border border-slate-300 px-2 py-2 text-sm"
-        />
-        <button type="button" onClick={() => void generate()} className="rounded-lg bg-slate-900 px-3 py-2 text-xs text-white">
-          Reservar
-        </button>
-        {codes.length > 0 && (
-          <button type="button" onClick={printCodes} className="rounded-lg border border-slate-300 px-3 py-2 text-xs">
-            Imprimir
-          </button>
-        )}
-      </div>
-      {message && <p className="text-xs text-slate-600">{message}</p>}
-      {codes.length > 0 && <p className="text-xs font-mono text-slate-500">{codes.join(' · ')}</p>}
-    </section>
-  );
 }

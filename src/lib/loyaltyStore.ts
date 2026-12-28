@@ -162,30 +162,6 @@ export async function deleteLoyaltyForTicket(ticketId: string): Promise<void> {
   if (count > 0) await batch.commit();
 }
 
-export async function reserveLoyaltyCardCodes(quantity: number): Promise<string[]> {
-  const count = Math.max(1, Math.min(200, Math.round(quantity)));
-  const ref = doc(db, LOYALTY_SETTINGS, 'default');
-  return runTransaction(db, async (tx) => {
-    const snap = await tx.get(ref);
-    const settings = snap.exists() ? normalizeLoyaltySettings(snap.data() as LoyaltySettings) : defaultLoyaltySettings();
-    const start = settings.nextCardSequence;
-    const codes: string[] = [];
-    for (let i = 0; i < count; i += 1) {
-      codes.push(`CRD-${String(start + i).padStart(6, '0')}`);
-    }
-    tx.set(
-      ref,
-      cleanForFirestore({
-        ...settings,
-        nextCardSequence: start + count,
-        updatedAt: new Date().toISOString()
-      }),
-      { merge: true }
-    );
-    return codes;
-  });
-}
-
 export async function registerLoyaltyAttendance(params: {
   barcodeId: string;
   lateDecision?: LoyaltyLateDecision;
