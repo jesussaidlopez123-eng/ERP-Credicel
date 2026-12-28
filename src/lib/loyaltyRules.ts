@@ -48,6 +48,11 @@ export type LoyaltyCustomer = {
   lastPaymentOnTime?: boolean;
   /** Estado leído de PayJoy por la sincronización de abonos externos. */
   payjoy?: LoyaltyPayJoyState;
+  /** Última consulta de saldo y vencimiento en PayJoy. */
+  payjoyCheck?: { balance: number | null; validThrough: string | null; at: string };
+  whatsappConsent?: boolean;
+  whatsappConsentAt?: string;
+  whatsappOptOutAt?: string;
 };
 
 export type LoyaltyPayJoyState = {

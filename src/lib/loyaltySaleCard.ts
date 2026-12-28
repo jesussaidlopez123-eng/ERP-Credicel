@@ -25,6 +25,7 @@ export type SaleCardInput = {
   branchName: string;
   operatorName: string;
   ticketId: string;
+  whatsappConsent?: boolean;
   now?: string;
 };
 
@@ -76,6 +77,7 @@ export function loyaltyFromSale(input: SaleCardInput): LoyaltyCustomer {
     createdAt: now,
     updatedAt: now,
     originTicketId: input.ticketId,
+    ...(input.whatsappConsent ? { whatsappConsent: true, whatsappConsentAt: now } : {}),
     inePhotoDataUrl: input.inePhotoDataUrl
   };
 }

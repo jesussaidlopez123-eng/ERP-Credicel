@@ -208,7 +208,25 @@ async function callerIsAdmin(token: string, claims: Obj): Promise<boolean> {
   return isAdminOperator(String(claims.email || ''), operators);
 }
 
-async function readBody(req: IncomingMessage & { body?: unknown }): Promise<Obj> {
+export async function adminFromRequest(req: IncomingMessage): Promise<{ status: number; error?: string; user?: string }> {
+  const site = String(req.headers['sec-fetch-site'] || '');
+  if (site && site !== 'same-origin' && site !== 'none') return { status: 403, error: 'Origen no permitido.' };
+  const token = String(req.headers.authorization || '').match(/^Bearer\s+(\S+)$/i)?.[1] || '';
+  const claims = token ? await verifiedClaims(token) : null;
+  if (!claims) return { status: 401, error: 'Inicia sesión.' };
+  try {
+    if (!(await callerIsAdmin(token, claims))) return { status: 403, error: 'Solo un administrador puede hacer esto.' };
+  } catch {
+    return { status: 502, error: 'No se pudo comprobar tu acceso.' };
+  }
+  return { status: 200, user: String(claims.email || '').split('@')[0] };
+}
+
+export function payjoyKeys(): string[] {
+  return String(process.env.PAYJOY_API_KEY || '').split(',').map((key) => key.trim()).filter(Boolean);
+}
+
+export async function readBody(req: IncomingMessage & { body?: unknown }): Promise<Obj> {
   if (req.body !== undefined) {
     if (typeof req.body === 'string') return obj(JSON.parse(req.body || '{}'));
     if (Buffer.isBuffer(req.body)) return obj(JSON.parse(req.body.toString('utf8') || '{}'));
@@ -225,7 +243,7 @@ async function readBody(req: IncomingMessage & { body?: unknown }): Promise<Obj>
   return obj(JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'));
 }
 
-function send(res: ServerResponse, status: number, body: unknown) {
+export function send(res: ServerResponse, status: number, body: unknown) {
   res.statusCode = status;
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store');

@@ -1659,7 +1659,8 @@ export default function Dashboard({
           branchId: enrichedTicket.branchId,
           branchName: getBranchDisplayName(enrichedTicket.branchId),
           operatorName: enrichedTicket.operatorName || currentOperator.name,
-          ticketId: enrichedTicket.id
+          ticketId: enrichedTicket.id,
+          whatsappConsent: meta.whatsappConsent === true
         }];
       });
       enrichedTicket.items = enrichedTicket.items.map((item) => {

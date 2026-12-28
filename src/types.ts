@@ -170,6 +170,7 @@ export interface CartItemMetadata {
   loyaltyBarcode?: string;
   clientAddress?: string;
   tagCurp?: string;
+  whatsappConsent?: boolean;
   /** Solo viaja en memoria hasta guardar la venta. No se queda en el ticket. */
   inePhotoDataUrl?: string;
 

@@ -100,6 +100,7 @@ async function applyAccount(
       ref,
       cleanForFirestore({
         payjoy: next.payjoy,
+        payjoyCheck: { balance: next.payjoy!.balance, validThrough: next.payjoy!.validThrough, at: next.updatedAt },
         currentStreak: next.currentStreak || 0,
         paidInstallments: next.paidInstallments || 0,
         lastPaymentAt: next.lastPaymentAt,
@@ -201,7 +202,18 @@ async function runSync(options: { force?: boolean; onProgress?: (done: number, t
           sinceMs,
           lateDecision: config.lateDecision
         });
-        if (!preview.changed && !pendingPayJoyPayments(customer, lookup.account, sinceMs).length) continue;
+        if (!preview.changed && !pendingPayJoyPayments(customer, lookup.account, sinceMs).length) {
+          const check = customer.payjoyCheck;
+          const state = customer.payjoy;
+          if (check && state && (check.balance !== state.balance || check.validThrough !== state.validThrough)) {
+            await setDoc(
+              doc(db, LOYALTY_CUSTOMERS, customer.id),
+              { payjoyCheck: { balance: state.balance, validThrough: state.validThrough, at: new Date().toISOString() } },
+              { merge: true }
+            );
+          }
+          continue;
+        }
         const applied = await applyAccount(customer, lookup.account, config, settings);
         if (!applied) continue;
         result.added += applied.payments.length;

@@ -68,6 +68,7 @@ export default function CreditDeviceModal({
   const [totalWeeks, setTotalWeeks] = useState('');
   const [inePhotoDataUrl, setInePhotoDataUrl] = useState('');
   const [cardCode, setCardCode] = useState('');
+  const [whatsappConsent, setWhatsappConsent] = useState(false);
   const [clientAddress, setClientAddress] = useState('');
   const [tagCurp, setTagCurp] = useState('');
   const [ineReading, setIneReading] = useState(false);
@@ -364,6 +365,7 @@ export default function CreditDeviceModal({
         loyaltyBarcode: saleMode === 'credito' ? normalizedCardCode(cardCode) : undefined,
         clientAddress: saleMode === 'credito' ? clientAddress.trim() : undefined,
         tagCurp: saleMode === 'credito' ? tagCurp.trim().toUpperCase() : undefined,
+        whatsappConsent: saleMode === 'credito' && whatsappConsent ? true : undefined,
       }
     );
 
@@ -379,6 +381,7 @@ export default function CreditDeviceModal({
     setTotalWeeks('');
     setInePhotoDataUrl('');
     setCardCode('');
+    setWhatsappConsent(false);
     setClientAddress('');
     setTagCurp('');
     setIneNote('');
@@ -779,6 +782,10 @@ export default function CreditDeviceModal({
                   />
                 </div>
               </div>
+              <label className="flex items-start gap-2 text-xs font-medium text-slate-700">
+                <input type="checkbox" className="mt-0.5 h-4 w-4" checked={whatsappConsent} onChange={(e) => setWhatsappConsent(e.target.checked)} />
+                El cliente acepta recibir recordatorios de pago por WhatsApp
+              </label>
               <p className="text-[11px] text-slate-500">
                 Al cobrar el enganche queda dada de alta la tarjeta con este código.
               </p>

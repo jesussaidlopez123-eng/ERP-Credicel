@@ -4,6 +4,7 @@ import { normalizeRole } from '../lib/roles';
 import { parseLoyaltyBarcode } from '../lib/loyaltyBarcode';
 import LoyaltyBarcodeScanner from './LoyaltyBarcodeScanner';
 import PayJoyPanel from './PayJoyPanel';
+import WhatsAppPanel from './WhatsAppPanel';
 import LoyaltyCardStudio from './LoyaltyCardStudio';
 import LoyaltyRegistroPanel from './LoyaltyRegistroPanel';
 import { LoyaltyDashboardPanel, LoyaltyRewardsTable } from './LoyaltyAdminPanels';
@@ -33,7 +34,7 @@ import {
   subscribeLoyaltySettings
 } from '../lib/loyaltyStore';
 
-type Tab = 'panel' | 'recepcion' | 'alta' | 'evidencias' | 'registro' | 'regalos' | 'tarjetas' | 'payjoy';
+type Tab = 'panel' | 'recepcion' | 'alta' | 'evidencias' | 'registro' | 'regalos' | 'tarjetas' | 'payjoy' | 'whatsapp';
 
 type Props = {
   currentBranch: Branch;
@@ -81,6 +82,7 @@ export default function FidelityModule({ currentBranch, currentOperator }: Props
     { id: 'evidencias', label: pendingPhotos ? `Evidencias (${pendingPhotos})` : 'Evidencias' },
     { id: 'registro', label: 'Registro', admin: true },
     { id: 'payjoy', label: 'PayJoy', admin: true },
+    { id: 'whatsapp', label: 'WhatsApp', admin: true },
     { id: 'regalos', label: 'Regalos', admin: true },
     { id: 'tarjetas', label: 'Tarjetas', admin: true }
   ];
@@ -140,6 +142,8 @@ export default function FidelityModule({ currentBranch, currentOperator }: Props
           />
         ) : visibleTab === 'payjoy' ? (
           <PayJoyPanel customers={customers} />
+        ) : visibleTab === 'whatsapp' ? (
+          <WhatsAppPanel customers={customers} settings={settings} operatorName={currentOperator.name} />
         ) : visibleTab === 'regalos' ? (
           <div className="space-y-3">
             <GiftsPanel settings={settings} />

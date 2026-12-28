@@ -15,6 +15,7 @@ import {
 import type { LoyaltyCustomer, LoyaltyPayment, LoyaltyReward, LoyaltySettings } from '../lib/loyaltyRules';
 import { deleteLoyaltyCustomer, fetchLoyaltyCustomers, fetchLoyaltyPayments, importLoyaltyCustomers } from '../lib/loyaltyStore';
 import { verifyOperatorPassword } from '../lib/operatorAuth';
+import { fetchCustomerMessages, hasConsent, STATUS_LABELS, type LoyaltyMessage } from '../lib/whatsappStore';
 import { downloadXlsx } from '../lib/xlsxMinimal';
 import { parseSpreadsheetTable } from '../lib/xlsxRead';
 import { CustomerCardDialog, LoyaltyDialog, loyaltyDay, loyaltyTime, pesos, PhotoViewer, StreakPips } from './LoyaltyUi';
@@ -287,6 +288,14 @@ function CustomerDetail({
 }) {
   const [payments, setPayments] = useState<LoyaltyPayment[] | null>(null);
   const [error, setError] = useState('');
+  const [messages, setMessages] = useState<LoyaltyMessage[]>([]);
+  useEffect(() => {
+    let live = true;
+    fetchCustomerMessages(customer.barcodeId).then((rows) => live && setMessages(rows)).catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [customer.barcodeId]);
   useEffect(() => {
     let live = true;
     fetchLoyaltyPayments(customer.barcodeId)
@@ -317,7 +326,8 @@ function CustomerDetail({
     ['Estado', loyaltyStatusLabel(customer.status)],
     ['Sucursal', loyaltyPlace(customer).branchName],
     ['Usuario de alta', loyaltyAltaUser(customer)],
-    ['Fecha de alta', loyaltyDay(customer.createdAt)]
+    ['Fecha de alta', loyaltyDay(customer.createdAt)],
+    ['Recordatorios', hasConsent(customer) ? 'Aceptados' : customer.whatsappOptOutAt ? 'Dado de baja' : 'Sin permiso']
   ];
   if (customer.payjoy) {
     fields.push(['Saldo PayJoy', customer.payjoy.balance != null ? pesos(customer.payjoy.balance) : '']);
@@ -374,6 +384,20 @@ function CustomerDetail({
             </li>
           ))}
         </ul>
+      )}
+
+      {messages.length > 0 && (
+        <>
+          <h3 className="text-sm font-semibold">Mensajes de WhatsApp</h3>
+          <ul className="max-h-48 divide-y divide-slate-100 overflow-y-auto text-xs">
+            {messages.map((row) => (
+              <li key={row.id} className="flex justify-between gap-2 py-1.5">
+                <span>{loyaltyDay(row.createdAt)} · {row.direction === 'in' ? 'Cliente: ' : ''}{row.text}</span>
+                <span className="shrink-0 text-slate-500">{STATUS_LABELS[row.status] || row.status}</span>
+              </li>
+            ))}
+          </ul>
+        </>
       )}
 
       <h3 className="text-sm font-semibold">Historial de abonos</h3>

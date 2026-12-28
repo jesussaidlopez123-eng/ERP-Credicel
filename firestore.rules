@@ -342,6 +342,9 @@ service cloud.firestore {
     match /loyaltyRewards/{id} {
       allow read, write: if isPosUser();
     }
+    match /loyaltyMessages/{id} {
+      allow read, write: if isAdmin();
+    }
     match /loyaltySettings/{id} {
       allow read: if isPosUser();
       allow create: if isPosUser();

@@ -371,11 +371,12 @@ export async function markLoyaltyRewardDelivered(rewardId: string): Promise<void
 }
 
 export async function deleteLoyaltyCustomer(customer: LoyaltyCustomer): Promise<void> {
-  const [payments, rewards] = await Promise.all([
+  const [payments, rewards, messages] = await Promise.all([
     getDocs(query(collection(db, LOYALTY_PAYMENTS), where('barcodeId', '==', customer.barcodeId))),
-    getDocs(query(collection(db, LOYALTY_REWARDS), where('barcodeId', '==', customer.barcodeId)))
+    getDocs(query(collection(db, LOYALTY_REWARDS), where('barcodeId', '==', customer.barcodeId))),
+    getDocs(query(collection(db, 'loyaltyMessages'), where('barcodeId', '==', customer.barcodeId))).catch(() => null)
   ]);
-  const refs = [...payments.docs, ...rewards.docs].map((item) => item.ref);
+  const refs = [...payments.docs, ...rewards.docs, ...(messages?.docs || [])].map((item) => item.ref);
   refs.push(doc(db, LOYALTY_CUSTOMERS, customer.id || customer.barcodeId));
   for (let offset = 0; offset < refs.length; offset += 400) {
     const batch = writeBatch(db);
