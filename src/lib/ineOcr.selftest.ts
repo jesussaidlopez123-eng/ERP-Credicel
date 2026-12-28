@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { normalizeCurp, parseIneText } from './ineOcr.ts';
+import { cleanIneAddress, cleanIneName, normalizeCurp, parseIneText } from './ineOcr.ts';
 
 const sample = `
 INSTITUTO NACIONAL ELECTORAL
@@ -36,3 +36,7 @@ CURP LOGM800101MSLPRR09
 assert.equal(misread.fullName, 'Lopez Garcia Maria Teresa');
 assert.equal(misread.address, 'C JUAREZ 120, COL CENTRO, 85200 HUATABAMPO, SON');
 assert.equal(misread.curp, 'LOGM800101MSLPRR09');
+assert.equal(cleanIneName('L0PEZ GARCIA'), 'LOPEZ GARCIA');
+assert.equal(cleanIneAddress('C JUAREZ 120, C0L CENTR0, 85200 HUATABAMP0, SON'), 'C JUAREZ 120, COL CENTRO, 85200 HUATABAMPO, SON');
+assert.equal(normalizeCurp('L0GM800101MSLPRR09'), 'LOGM800101MSLPRR09');
+assert.equal(normalizeCurp('LOGM800101MSLPRR09').slice(0, 4), 'LOGM');

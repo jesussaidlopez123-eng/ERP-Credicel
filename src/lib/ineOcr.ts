@@ -38,6 +38,34 @@ function titleCase(value: string): string {
     .replace(/(^|\s)\S/g, (letter) => letter.toUpperCase());
 }
 
+/** En el nombre no hay números: un 0 leído es una O. */
+export function cleanIneName(value: string): string {
+  return value.replace(/0/g, 'O');
+}
+
+function cleanAddressToken(token: string, allowDigits: boolean): string {
+  if (/^\d+[A-Z]?$/i.test(token) || /^#?\d+/.test(token)) return token;
+  if (!allowDigits && /[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]/.test(token)) return token.replace(/0/g, 'O');
+  if (/[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]/.test(token) && /0/.test(token) && !/^\d/.test(token)) {
+    return token.replace(/0/g, 'O');
+  }
+  return token;
+}
+
+/** En la dirección los números van en el número de casa y, sobre todo, al final: código postal. */
+export function cleanIneAddress(value: string): string {
+  const parts = value.split(/(\s+|,)/);
+  const words = parts.filter((part) => part.trim() && part !== ',');
+  const lastNumeric = [...words].reverse().find((word) => /\d/.test(word));
+  return parts
+    .map((part) => {
+      if (!part.trim() || part === ',') return part;
+      const atEnd = part === lastNumeric || words.indexOf(part) >= Math.max(0, words.length - 3);
+      return cleanAddressToken(part, atEnd);
+    })
+    .join('');
+}
+
 function blockAfter(lines: string[], start: RegExp, end: (line: string) => boolean): string[] {
   const at = lines.findIndex((line) => start.test(line));
   if (at < 0) return [];
@@ -79,8 +107,8 @@ export function parseIneText(raw: string): IneRead {
     .filter((line) => !/^\d+$/.test(line) && !ADDRESS_LABEL.test(line));
   const addressLines = addressFromLines(lines);
   return {
-    fullName: titleCase(nameLines.join(' ')).trim(),
-    address: addressLines.join(', ').replace(/\s+,/g, ',').trim(),
+    fullName: titleCase(cleanIneName(nameLines.join(' '))).trim(),
+    address: cleanIneAddress(addressLines.join(', ').replace(/\s+,/g, ',')).trim(),
     curp
   };
 }
