@@ -32,6 +32,14 @@ export const LOYALTY_PAYMENTS = 'loyaltyPayments';
 export const LOYALTY_REWARDS = 'loyaltyRewards';
 export const LOYALTY_SETTINGS = 'loyaltySettings';
 
+export async function fetchLoyaltyCustomers(): Promise<LoyaltyCustomer[]> {
+  const snapshot = await getDocs(collection(db, LOYALTY_CUSTOMERS));
+  const rows: LoyaltyCustomer[] = [];
+  snapshot.forEach((item) => rows.push({ ...(item.data() as LoyaltyCustomer), id: item.id }));
+  rows.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+  return rows;
+}
+
 export function subscribeLoyaltyCustomers(onUpdate: (rows: LoyaltyCustomer[]) => void, onError?: (err: unknown) => void) {
   return onSnapshot(
     collection(db, LOYALTY_CUSTOMERS),

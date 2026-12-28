@@ -19,6 +19,7 @@ import {
 import { loyaltyCustomersFromSheet, loyaltyPlaceFromAlta } from '../lib/loyaltyImport';
 import {
   createLoyaltyCustomer,
+  fetchLoyaltyCustomers,
   importLoyaltyCustomers,
   registerLoyaltyAttendance,
   reserveLoyaltyCardCodes,
@@ -106,6 +107,9 @@ export default function FidelityModule({ currentBranch, currentOperator }: Props
             ))}
         </div>
         {loadError && <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">{loadError}</p>}
+        {visibleTab === 'registro' && (
+          <p className="text-xs text-slate-600">{customers.length} clientes en el registro</p>
+        )}
         {!settings ? (
           <p className="text-sm text-slate-500">Cargando fidelidad…</p>
         ) : visibleTab === 'recepcion' ? (
@@ -121,7 +125,7 @@ export default function FidelityModule({ currentBranch, currentOperator }: Props
         ) : visibleTab === 'evidencias' ? (
           <EvidencePanel rewards={rewards} />
         ) : visibleTab === 'registro' ? (
-          <RegistroPanel customers={customers} rewards={rewards} settings={settings} />
+          <RegistroPanel customers={customers} rewards={rewards} settings={settings} loadError={loadError} onCustomers={setCustomers} />
         ) : visibleTab === 'regalos' ? (
           <GiftsPanel settings={settings} />
         ) : (
@@ -524,11 +528,15 @@ function EvidencePanel({ rewards }: { rewards: LoyaltyReward[] }) {
 function RegistroPanel({
   customers,
   rewards,
-  settings
+  settings,
+  loadError,
+  onCustomers
 }: {
   customers: LoyaltyCustomer[];
   rewards: LoyaltyReward[];
   settings: LoyaltySettings;
+  loadError: string;
+  onCustomers: (rows: LoyaltyCustomer[]) => void;
 }) {
   const [query, setQuery] = useState('');
   const [place, setPlace] = useState<'todas' | 'b-matriz' | 'b-huatabampo'>('todas');
@@ -626,16 +634,26 @@ function RegistroPanel({
                   if (parsed.rows.length === 0) {
                     throw new Error(parsed.skipped[0] || 'No encontré clientes en ese Excel.');
                   }
-                  return importLoyaltyCustomers(parsed.rows, customers).then((result) => {
+                  return importLoyaltyCustomers(parsed.rows, customers).then(async (result) => {
+                    const loaded = await fetchLoyaltyCustomers();
+                    onCustomers(loaded);
                     const skipped = result.skipped + parsed.skipped.length;
-                    const parts = [`Se trajeron ${result.imported} clientes de Matriz y Huatabampo.`];
+                    const parts = [`Se trajeron ${result.imported} clientes de Matriz y Huatabampo. En el registro hay ${loaded.length}.`];
                     if (result.reassigned > 0) parts.push(`${result.reassigned} ya estaban y quedaron en su sucursal.`);
                     if (result.removed > 0) parts.push(`Se quitaron ${result.removed} de otras sucursales.`);
                     if (skipped > 0) parts.push(`${skipped} filas se omitieron: otras sucursales, repetidas o sin código.`);
+                    if (loaded.length === 0) parts.push('La nube no devolvió clientes. Revisa el aviso de arriba.');
                     setImportMessage(parts.join(' '));
                   });
                 })
-                .catch((err) => setImportMessage(err instanceof Error ? err.message : 'No se pudo leer el Excel.'))
+                .catch((err) => {
+                  const message = err instanceof Error ? err.message : 'No se pudo leer el Excel.';
+                  setImportMessage(
+                    /permission|insufficient/i.test(message)
+                      ? 'La nube rechazó el registro de fidelidad. Falta actualizar las reglas de loyaltyCustomers.'
+                      : message
+                  );
+                })
                 .finally(() => setImporting(false));
             }}
           />
@@ -647,9 +665,11 @@ function RegistroPanel({
       {importMessage && <p className="px-3 pb-2 text-xs text-slate-700">{importMessage}</p>}
       {rows.length === 0 ? (
         <p className="px-3 pb-4 text-sm text-slate-500">
-          {customers.length === 0
-            ? 'Todavía no hay clientes cargados. Sube el Excel registro-clientes con Traer Excel de fidelidad.'
-            : 'No hay clientes en esta vista.'}
+          {loadError
+            ? loadError
+            : customers.length === 0
+              ? 'Todavía no hay clientes cargados. Sube el Excel registro-clientes con Traer Excel de fidelidad.'
+              : 'No hay clientes en esta vista.'}
         </p>
       ) : (
         <div className="overflow-x-auto">

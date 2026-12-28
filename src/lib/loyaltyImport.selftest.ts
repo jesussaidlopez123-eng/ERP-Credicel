@@ -22,7 +22,7 @@ const bytes = buildXlsxBytes([
 ]);
 
 const table = await parseSpreadsheetTable(bytes, 'registro-clientes.xlsx');
-const parsed = loyaltyCustomersFromSheet(table);
+const parsed = loyaltyCustomersFromSheet([['Registro de clientes'], ...table]);
 assert.equal(parsed.rows.length, 3);
 assert.equal(parsed.rows[2]?.customer.barcodeId, 'CRD-000125');
 assert.equal(parsed.rows[2]?.customer.branchId, 'b-matriz');

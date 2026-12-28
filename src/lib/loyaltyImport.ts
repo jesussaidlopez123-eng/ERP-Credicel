@@ -103,10 +103,23 @@ export function isOtherBranchLoyaltyAlta(raw: string): boolean {
   return key === 'ALLENDE' || key === 'ALAMOS' || key === 'MERCADO' || key === 'MERCADO 2' || key === 'MERCADO2';
 }
 
+function findHeaderRow(table: string[][]): number {
+  const limit = Math.min(table.length, 8);
+  for (let index = 0; index < limit; index += 1) {
+    const header = table[index] || [];
+    if (headerIndex(header, ['Código', 'Codigo']) >= 0 && headerIndex(header, ['Nombre']) >= 0) return index;
+  }
+  return -1;
+}
+
 /** Lee el Excel de Registro de la app de fidelidad, o el Excel que exporta este módulo. */
 export function loyaltyCustomersFromSheet(table: string[][]): { rows: LoyaltyImportRow[]; skipped: string[] } {
   if (table.length < 2) return { rows: [], skipped: ['El archivo no trae clientes.'] };
-  const header = table[0] || [];
+  const headerAt = findHeaderRow(table);
+  if (headerAt < 0) {
+    return { rows: [], skipped: ['El Excel no trae las columnas Código y Nombre.'] };
+  }
+  const header = table[headerAt] || [];
   const codeAt = headerIndex(header, ['Código', 'Codigo']);
   const nameAt = headerIndex(header, ['Nombre']);
   if (codeAt < 0 || nameAt < 0) {
@@ -122,6 +135,9 @@ export function loyaltyCustomersFromSheet(table: string[][]): { rows: LoyaltyImp
   const streakAt = headerIndex(header, ['Racha']);
   const paidAt = headerIndex(header, ['Abonos totales', 'Abonos']);
   const createdByAt = headerIndex(header, ['Usuario de alta', 'Alta']);
+  if (createdByAt < 0) {
+    return { rows: [], skipped: ['El Excel no trae la columna Usuario de alta.'] };
+  }
   const createdAt = headerIndex(header, ['Fecha de alta', 'Fecha']);
   const lastAt = headerIndex(header, ['Último abono', 'Ultimo abono']);
   const statusAt = headerIndex(header, ['Estado crédito', 'Estado credito']);
@@ -131,7 +147,7 @@ export function loyaltyCustomersFromSheet(table: string[][]): { rows: LoyaltyImp
   const skipped: string[] = [];
   const seen = new Set<string>();
 
-  for (const line of table.slice(1)) {
+  for (const line of table.slice(headerAt + 1)) {
     const barcodeId = normalizeBarcode(cell(line, codeAt));
     const fullName = cell(line, nameAt);
     if (!barcodeId && !fullName) continue;
