@@ -92,7 +92,7 @@ export function resolvedModuleIds(
 function withNewFidelidadModule(listed: ModuleId[], role?: string): ModuleId[] {
   if (listed.includes('fidelidad')) return listed;
   const normalized = normalizeRole(role);
-  if (normalized === 'cashier' && listed.length === 1 && listed[0] === 'pos') return ['pos', 'fidelidad'];
+  if (normalized === 'cashier') return [...listed, 'fidelidad'];
   if (normalized === 'manager' && sameModules(listed, LEGACY_MANAGER_MODULES)) return [...listed, 'fidelidad'];
   if (normalized === 'admin') {
     const previous = ALL_MODULE_IDS.filter((id) => id !== 'fidelidad');

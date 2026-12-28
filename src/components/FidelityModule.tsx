@@ -42,6 +42,7 @@ const pesos = (value: number) =>
 export default function FidelityModule({ currentBranch, currentOperator }: Props) {
   const isAdmin = normalizeRole(currentOperator.role) === 'admin';
   const [tab, setTab] = useState<Tab>('recepcion');
+  const visibleTab: Tab = isAdmin || tab === 'recepcion' || tab === 'alta' || tab === 'evidencias' ? tab : 'recepcion';
   const [customers, setCustomers] = useState<LoyaltyCustomer[]>([]);
   const [rewards, setRewards] = useState<LoyaltyReward[]>([]);
   const [settings, setSettings] = useState<LoyaltySettings | null>(null);
@@ -79,7 +80,11 @@ export default function FidelityModule({ currentBranch, currentOperator }: Props
       <div className="p-3 sm:p-5 space-y-3">
         <div>
           <h1 className="text-lg font-semibold tracking-tight">Fidelidad</h1>
-          <p className="text-xs text-slate-500">Asistencia de abonos, rachas y regalos. No cobra ni mueve la caja.</p>
+          <p className="text-xs text-slate-500">
+            {isAdmin
+              ? 'Caja: alta, recepción y evidencias. Administración: registro, regalos y tarjetas.'
+              : 'Alta, recepción de abono y evidencias. No cobra ni mueve la caja.'}
+          </p>
         </div>
         <div className="flex gap-1 overflow-x-auto pb-1">
           {tabs
@@ -90,7 +95,7 @@ export default function FidelityModule({ currentBranch, currentOperator }: Props
                 type="button"
                 onClick={() => setTab(item.id)}
                 className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-medium ${
-                  tab === item.id ? 'bg-slate-900 text-white' : 'bg-white border border-slate-200 text-slate-600'
+                  visibleTab === item.id ? 'bg-slate-900 text-white' : 'bg-white border border-slate-200 text-slate-600'
                 }`}
               >
                 {item.label}
@@ -100,7 +105,7 @@ export default function FidelityModule({ currentBranch, currentOperator }: Props
         {loadError && <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">{loadError}</p>}
         {!settings ? (
           <p className="text-sm text-slate-500">Cargando fidelidad…</p>
-        ) : tab === 'recepcion' ? (
+        ) : visibleTab === 'recepcion' ? (
           <ReceptionPanel
             customers={customers}
             settings={settings}
@@ -108,13 +113,13 @@ export default function FidelityModule({ currentBranch, currentOperator }: Props
             branch={currentBranch}
             operator={currentOperator}
           />
-        ) : tab === 'alta' ? (
+        ) : visibleTab === 'alta' ? (
           <AltaPanel customers={customers} branch={currentBranch} operator={currentOperator} />
-        ) : tab === 'evidencias' ? (
+        ) : visibleTab === 'evidencias' ? (
           <EvidencePanel rewards={rewards} />
-        ) : tab === 'registro' ? (
+        ) : visibleTab === 'registro' ? (
           <RegistroPanel customers={customers} rewards={rewards} settings={settings} />
-        ) : tab === 'regalos' ? (
+        ) : visibleTab === 'regalos' ? (
           <GiftsPanel settings={settings} />
         ) : (
           <CardsPanel />

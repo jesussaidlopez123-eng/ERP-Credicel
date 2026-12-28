@@ -38,6 +38,7 @@ const cashierWithInventory: Operator = {
   moduleIds: ['pos', 'inventory', 'repairs']
 };
 assert.equal(canOpenModule(cashierWithInventory, 'inventory'), true);
+assert.equal(canOpenModule(cashierWithInventory, 'fidelidad'), true);
 assert.equal(canOpenModule(cashierWithInventory, 'repairs'), true);
 assert.equal(canOpenModule(cashierWithInventory, 'sales'), false);
 assert.equal(canOpenModule(cashierWithInventory, 'settings'), false);
