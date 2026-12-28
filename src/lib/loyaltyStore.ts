@@ -4,7 +4,8 @@ import {
   getDoc,
   onSnapshot,
   runTransaction,
-  setDoc
+  setDoc,
+  writeBatch
 } from 'firebase/firestore';
 import { db, cleanForFirestore } from './firebase';
 import { newUniqueId } from './ids';
@@ -18,6 +19,7 @@ import {
   type LoyaltyReward,
   type LoyaltySettings
 } from './loyaltyRules';
+import { nextCardSequenceAfterImport, type LoyaltyImportRow } from './loyaltyImport';
 
 export const LOYALTY_CUSTOMERS = 'loyaltyCustomers';
 export const LOYALTY_PAYMENTS = 'loyaltyPayments';
@@ -146,6 +148,57 @@ export async function registerLoyaltyAttendance(params: {
     }
     return { ok: true as const, customer: applied.customer, reward, notes: applied.payment.notes };
   });
+}
+
+export async function importLoyaltyCustomers(
+  rows: LoyaltyImportRow[],
+  existingBarcodes: Set<string>
+): Promise<{ imported: number; skipped: number }> {
+  const fresh = rows.filter((row) => !existingBarcodes.has(row.customer.barcodeId));
+  let imported = 0;
+  for (let offset = 0; offset < fresh.length; offset += 400) {
+    const chunk = fresh.slice(offset, offset + 400);
+    const batch = writeBatch(db);
+    for (const row of chunk) {
+      batch.set(doc(db, LOYALTY_CUSTOMERS, row.customer.barcodeId), cleanForFirestore(row.customer));
+      for (const rewardName of row.rewardNames) {
+        const reward: LoyaltyReward = {
+          id: newUniqueId('REG'),
+          customerId: row.customer.id,
+          barcodeId: row.customer.barcodeId,
+          customerName: row.customer.fullName,
+          rewardName,
+          status: 'entregado',
+          unlockedAt: row.customer.lastPaymentAt || row.customer.createdAt,
+          giftSlot: 0,
+          marksRequired: 0,
+          unlockedByName: 'Importado',
+          branchId: row.customer.branchId,
+          branchName: row.customer.branchName
+        };
+        batch.set(doc(db, LOYALTY_REWARDS, reward.id), cleanForFirestore(reward));
+      }
+    }
+    await batch.commit();
+    imported += chunk.length;
+  }
+
+  const settingsRef = doc(db, LOYALTY_SETTINGS, 'default');
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(settingsRef);
+    const settings = snap.exists() ? normalizeLoyaltySettings(snap.data() as LoyaltySettings) : defaultLoyaltySettings();
+    const next = nextCardSequenceAfterImport(
+      rows.map((row) => row.customer.barcodeId),
+      settings.nextCardSequence
+    );
+    if (next !== settings.nextCardSequence || !snap.exists()) {
+      tx.set(settingsRef, cleanForFirestore({ ...settings, nextCardSequence: next, updatedAt: new Date().toISOString() }), {
+        merge: true
+      });
+    }
+  });
+
+  return { imported, skipped: rows.length - imported };
 }
 
 export async function saveLoyaltyRewardPhoto(rewardId: string, photoDataUrl: string): Promise<void> {

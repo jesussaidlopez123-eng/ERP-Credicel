@@ -16,8 +16,10 @@ import {
   type LoyaltyReward,
   type LoyaltySettings
 } from '../lib/loyaltyRules';
+import { loyaltyCustomersFromSheet } from '../lib/loyaltyImport';
 import {
   createLoyaltyCustomer,
+  importLoyaltyCustomers,
   registerLoyaltyAttendance,
   reserveLoyaltyCardCodes,
   saveLoyaltyRewardPhoto,
@@ -26,6 +28,7 @@ import {
   subscribeLoyaltyRewards,
   subscribeLoyaltySettings
 } from '../lib/loyaltyStore';
+import { parseSpreadsheetTable } from '../lib/xlsxRead';
 import { downloadXlsx } from '../lib/xlsxMinimal';
 import { safeDateIsoKey, todayCashDateKey } from '../lib/dateUtils';
 
@@ -528,6 +531,8 @@ function RegistroPanel({
   settings: LoyaltySettings;
 }) {
   const [query, setQuery] = useState('');
+  const [importMessage, setImportMessage] = useState('');
+  const [importing, setImporting] = useState(false);
   const rows = useMemo(() => {
     const needle = query.trim().toLowerCase();
     if (!needle) return customers;
@@ -578,7 +583,44 @@ function RegistroPanel({
         <button type="button" onClick={exportRows} className="rounded-lg border border-slate-300 px-3 py-2 text-xs">
           Excel
         </button>
+        <label className="rounded-lg bg-slate-900 px-3 py-2 text-xs text-white cursor-pointer">
+          {importing ? 'Importando…' : 'Traer Excel de fidelidad'}
+          <input
+            type="file"
+            accept=".xlsx,.xlsm,.csv"
+            className="hidden"
+            disabled={importing}
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.target.value = '';
+              if (!file) return;
+              setImporting(true);
+              setImportMessage('');
+              void file
+                .arrayBuffer()
+                .then((buffer) => parseSpreadsheetTable(new Uint8Array(buffer), file.name))
+                .then((table) => {
+                  const parsed = loyaltyCustomersFromSheet(table);
+                  if (parsed.rows.length === 0) {
+                    throw new Error(parsed.skipped[0] || 'No encontré clientes en ese Excel.');
+                  }
+                  return importLoyaltyCustomers(parsed.rows, new Set(customers.map((row) => row.barcodeId))).then((result) => {
+                    const skipped = result.skipped + parsed.skipped.length;
+                    setImportMessage(
+                      `Se trajeron ${result.imported} clientes. ${skipped > 0 ? `${skipped} filas se omitieron porque ya estaban o no tenían código.` : 'Las tarjetas quedan listas para escanear.'}`
+                    );
+                  });
+                })
+                .catch((err) => setImportMessage(err instanceof Error ? err.message : 'No se pudo leer el Excel.'))
+                .finally(() => setImporting(false));
+            }}
+          />
+        </label>
       </div>
+      <p className="px-3 pb-2 text-[11px] text-slate-500">
+        En la app de fidelidad, Registro → Exportar Excel. Luego sube aquí ese archivo `registro-clientes`.
+      </p>
+      {importMessage && <p className="px-3 pb-2 text-xs text-slate-700">{importMessage}</p>}
       {rows.length === 0 ? (
         <p className="px-3 pb-4 text-sm text-slate-500">No hay clientes en el registro.</p>
       ) : (
