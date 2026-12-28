@@ -16,7 +16,7 @@ import {
   type LoyaltyReward,
   type LoyaltySettings
 } from '../lib/loyaltyRules';
-import { loyaltyCustomersFromSheet } from '../lib/loyaltyImport';
+import { loyaltyCustomersFromSheet, loyaltyPlaceFromAlta } from '../lib/loyaltyImport';
 import {
   createLoyaltyCustomer,
   importLoyaltyCustomers,
@@ -537,7 +537,11 @@ function RegistroPanel({
   const rows = useMemo(() => {
     const needle = query.trim().toLowerCase();
     return customers.filter((row) => {
-      if (place !== 'todas' && row.branchId !== place) return false;
+      const rowPlace = loyaltyPlaceFromAlta(row.branchId)?.branchId
+        || loyaltyPlaceFromAlta(row.branchName)?.branchId
+        || loyaltyPlaceFromAlta(row.createdByName)?.branchId
+        || row.branchId;
+      if (place !== 'todas' && rowPlace !== place) return false;
       if (!needle) return true;
       return [row.barcodeId, row.fullName, row.phone, row.platform, row.model, row.imei, row.tagCurp, row.branchName, row.createdByName]
         .join(' ')
@@ -642,7 +646,11 @@ function RegistroPanel({
       </p>
       {importMessage && <p className="px-3 pb-2 text-xs text-slate-700">{importMessage}</p>}
       {rows.length === 0 ? (
-        <p className="px-3 pb-4 text-sm text-slate-500">No hay clientes en el registro.</p>
+        <p className="px-3 pb-4 text-sm text-slate-500">
+          {customers.length === 0
+            ? 'Todavía no hay clientes cargados. Sube el Excel registro-clientes con Traer Excel de fidelidad.'
+            : 'No hay clientes en esta vista.'}
+        </p>
       ) : (
         <div className="overflow-x-auto">
           <table className="min-w-full text-xs">
@@ -669,7 +677,7 @@ function RegistroPanel({
                     {delayedWeeks({ createdAt: row.createdAt, lastPaymentAt: row.lastPaymentAt, cycleDays: settings.cycleDays, status: row.status })}
                   </td>
                   <td className="px-3 py-2">{row.platform}</td>
-                  <td className="px-3 py-2">{row.branchName}</td>
+                  <td className="px-3 py-2">{loyaltyPlaceFromAlta(row.branchName)?.branchName || loyaltyPlaceFromAlta(row.createdByName)?.branchName || row.branchName}</td>
                 </tr>
               ))}
             </tbody>
