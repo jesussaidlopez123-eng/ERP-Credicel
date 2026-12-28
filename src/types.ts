@@ -165,6 +165,10 @@ export interface CartItemMetadata {
   fullPrice?: number;
   remainingBalance?: number;
   financingPlatform?: string; // e.g. PayJoy, Macropay, CrediCel, DMI, etc.
+  installmentAmount?: number;
+  totalWeeks?: number;
+  /** Solo viaja en memoria hasta guardar la venta. No se queda en el ticket. */
+  inePhotoDataUrl?: string;
 
   // For Repair Services
   repairId?: string;

@@ -22,10 +22,16 @@ export type LoyaltyCustomer = {
   barcodeId: string;
   fullName: string;
   phone: string;
+  /** WhatsApp de 10 dígitos. En altas nuevas coincide con phone. */
+  whatsapp?: string;
   platform: LoyaltyPlatform;
   model: string;
   imei: string;
   tagCurp: string;
+  /** La venta ya creó la ficha; falta escanear el código CRD. */
+  cardPending?: boolean;
+  originTicketId?: string;
+  inePhotoDataUrl?: string;
   installmentAmount: number;
   totalWeeks: number;
   currentStreak: number;

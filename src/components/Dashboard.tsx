@@ -105,6 +105,8 @@ import {
   yieldToUi
 } from '../lib/historyWindow';
 import { money, newUniqueId } from '../lib/ids';
+import { createPendingLoyaltyFromSale, deletePendingLoyaltyForTicket } from '../lib/loyaltyStore';
+import { saleCardReady } from '../lib/loyaltySaleCard';
 import { persistLocalBranchFund, resolveOpeningCashFund } from '../lib/cashFund';
 import { mergeRepairPriceCatalog, repairPriceFingerprint } from '../lib/repairPriceCatalog';
 import {
@@ -1612,10 +1614,42 @@ export default function Dashboard({
         .map((item) => normalizeImei(item.metadata?.imei))
         .filter(Boolean);
       if (ticketImeis.length > 0) enrichedTicket.imeis = ticketImeis;
-      enrichedTicket.items = enrichedTicket.items.map((item) => ({
-        ...item,
-        product: slimProductForTicket(item.product, item.metadata?.imei)
-      }));
+      const pendingCards = enrichedTicket.items.flatMap((item) => {
+        const meta = item.metadata;
+        if (meta?.saleType !== 'credito' || !meta.imei) return [];
+        const ready = saleCardReady({
+          whatsapp: meta.clientPhone || '',
+          installmentAmount: Number(meta.installmentAmount) || 0,
+          totalWeeks: Number(meta.totalWeeks) || 0,
+          inePhotoDataUrl: meta.inePhotoDataUrl || ''
+        });
+        if (ready) return [];
+        return [{
+          clientName: meta.clientName || 'Cliente',
+          whatsapp: meta.clientPhone || '',
+          platform: meta.financingPlatform || 'CrediYa',
+          model: meta.deviceModel || item.product.name,
+          imei: meta.imei,
+          installmentAmount: Number(meta.installmentAmount) || 0,
+          totalWeeks: Number(meta.totalWeeks) || 0,
+          inePhotoDataUrl: meta.inePhotoDataUrl || '',
+          branchId: enrichedTicket.branchId,
+          branchName: getBranchDisplayName(enrichedTicket.branchId),
+          operatorName: enrichedTicket.operatorName || currentOperator.name,
+          ticketId: enrichedTicket.id
+        }];
+      });
+      enrichedTicket.items = enrichedTicket.items.map((item) => {
+        if (!item.metadata?.inePhotoDataUrl) {
+          return { ...item, product: slimProductForTicket(item.product, item.metadata?.imei) };
+        }
+        const { inePhotoDataUrl: _photo, ...metadata } = item.metadata;
+        return {
+          ...item,
+          metadata,
+          product: slimProductForTicket(item.product, item.metadata?.imei)
+        };
+      });
 
     const saleMovements: InventoryMovement[] = [];
     const qtyByProduct = new Map<string, number>();
@@ -1765,6 +1799,15 @@ export default function Dashboard({
         setCreditAccounts((prev) => [account, ...prev]);
         saveCreditAccountToFirestore(account).catch((err) => console.error('Error saving credit account:', err));
       }
+      const card = pendingCards.find((row) => row.imei.replace(/\D/g, '') === String(meta?.imei || '').replace(/\D/g, ''));
+      if (card) {
+        try {
+          await createPendingLoyaltyFromSale(card);
+        } catch (cardErr) {
+          console.error('No se pudo generar la ficha de fidelidad:', cardErr);
+          window.alert('La venta quedó guardada, pero no se generó la ficha de fidelidad. Avisa a administración.');
+        }
+      }
 
       // El equipo se marca entregado solo cuando el saldo quedó cobrado.
       if (meta?.repairId && meta.repairType === 'saldo_final') {
@@ -1825,6 +1868,9 @@ export default function Dashboard({
       reason: reason || 'Error de captura de operador',
       operatorName: currentOperator.name
     });
+    await deletePendingLoyaltyForTicket(ticketId).catch((err) =>
+      console.warn('No se pudo quitar la ficha pendiente de la venta cancelada:', err)
+    );
 
     const corteId = ticketData?.corteXId || ticketData?.sesion_caja_id;
     if (corteId) {

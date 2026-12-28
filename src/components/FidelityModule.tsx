@@ -18,6 +18,7 @@ import {
 } from '../lib/loyaltyRules';
 import { loyaltyCustomersFromSheet, loyaltyPlaceFromAlta } from '../lib/loyaltyImport';
 import {
+  assignLoyaltyCardCode,
   createLoyaltyCustomer,
   fetchLoyaltyCustomers,
   importLoyaltyCustomers,
@@ -86,8 +87,8 @@ export default function FidelityModule({ currentBranch, currentOperator }: Props
           <h1 className="text-lg font-semibold tracking-tight">Fidelidad</h1>
           <p className="text-xs text-slate-500">
             {isAdmin
-              ? 'Caja: alta, recepción y evidencias. Administración: registro, regalos y tarjetas.'
-              : 'Alta, recepción de abono y evidencias. No cobra ni mueve la caja.'}
+              ? 'La venta a crédito genera la ficha. En Alta solo se escanea el código de la tarjeta.'
+              : 'La venta genera la ficha. En Alta escanea el código. Luego recepción y evidencias.'}
           </p>
         </div>
         <div className="flex gap-1 overflow-x-auto pb-1">
@@ -333,7 +334,10 @@ function AltaPanel({
   branch: Branch;
   operator: Operator;
 }) {
+  const pending = customers.filter((row) => row.cardPending && (branch.id === 'all' || row.branchId === branch.id || !row.branchId));
+  const [selectedId, setSelectedId] = useState('');
   const [barcode, setBarcode] = useState('');
+  const [manual, setManual] = useState(false);
   const [ready, setReady] = useState(false);
   const [form, setForm] = useState({
     fullName: '',
@@ -347,6 +351,26 @@ function AltaPanel({
   });
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
+  const selected = pending.find((row) => row.id === selectedId) || null;
+
+  const assign = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!selected) {
+      setMessage('Elige la venta que todavía no tiene código.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const assigned = await assignLoyaltyCardCode(selected.id, barcode);
+      setMessage(`Tarjeta ${assigned.barcodeId} ligada a ${assigned.fullName}.`);
+      setSelectedId('');
+      setBarcode('');
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : 'No se pudo asignar el código.');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const scan = (event: FormEvent) => {
     event.preventDefault();
@@ -387,6 +411,7 @@ function AltaPanel({
         barcodeId: barcode,
         fullName: form.fullName.trim(),
         phone: form.phone.trim(),
+        whatsapp: form.phone.trim(),
         platform: form.platform,
         model: form.model.trim(),
         imei: form.imei.trim(),
@@ -424,7 +449,53 @@ function AltaPanel({
 
   return (
     <section className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3">
-      {!ready ? (
+      <div className="space-y-2">
+        <p className="text-sm font-medium">Ventas sin código de tarjeta</p>
+        {pending.length === 0 ? (
+          <p className="text-xs text-slate-500">No hay ventas de crédito esperando tarjeta. Al cobrar el enganche, la ficha aparece aquí.</p>
+        ) : (
+          <div className="space-y-1">
+            {pending.map((row) => (
+              <button
+                key={row.id}
+                type="button"
+                onClick={() => {
+                  setSelectedId(row.id);
+                  setMessage('');
+                }}
+                className={`w-full rounded-xl border px-3 py-2 text-left text-xs ${selectedId === row.id ? 'border-slate-900 bg-slate-50' : 'border-slate-200'}`}
+              >
+                <span className="font-medium">{row.fullName}</span>
+                <span className="block text-slate-500">
+                  {row.whatsapp || row.phone} · {row.platform} · {row.model} · IMEI {row.imei}
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
+        {selected && (
+          <form onSubmit={(event) => void assign(event)} className="space-y-2">
+            {selected.inePhotoDataUrl && (
+              <img src={selected.inePhotoDataUrl} alt={`INE de ${selected.fullName}`} className="h-24 rounded-lg border border-slate-200 object-cover" />
+            )}
+            <label className="block text-xs font-medium text-slate-500">Escanea el código de la tarjeta</label>
+            <input
+              value={barcode}
+              onChange={(event) => setBarcode(event.target.value)}
+              className="w-full rounded-xl border border-slate-300 px-3 py-3 text-lg font-mono"
+              placeholder="CRD-000123"
+              autoFocus
+            />
+            <button type="submit" disabled={busy} className="rounded-lg bg-slate-900 px-3 py-2 text-xs text-white">
+              {busy ? 'Guardando…' : 'Asignar código'}
+            </button>
+          </form>
+        )}
+      </div>
+      <button type="button" onClick={() => setManual((value) => !value)} className="text-xs text-slate-500 underline">
+        {manual ? 'Ocultar alta de una venta anterior' : 'Alta de una venta anterior, sin ficha'}
+      </button>
+      {manual && !ready ? (
         <form onSubmit={scan} className="space-y-2">
           <label className="block text-xs font-medium text-slate-500">Escanea la tarjeta nueva</label>
           <input
@@ -438,11 +509,11 @@ function AltaPanel({
             Continuar
           </button>
         </form>
-      ) : (
+      ) : manual && ready ? (
         <form onSubmit={save} className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <p className="sm:col-span-2 text-sm font-mono">{barcode}</p>
           <Field label="Nombre" value={form.fullName} onChange={(fullName) => setForm({ ...form, fullName })} />
-          <Field label="Número" value={form.phone} onChange={(phone) => setForm({ ...form, phone })} />
+          <Field label="WhatsApp" value={form.phone} onChange={(phone) => setForm({ ...form, phone })} />
           <label className="text-xs text-slate-500">
             Plataforma
             <select
@@ -468,7 +539,7 @@ function AltaPanel({
             </button>
           </div>
         </form>
-      )}
+      ) : null}
       {message && <p className="text-sm text-slate-700">{message}</p>}
     </section>
   );
@@ -686,10 +757,15 @@ function RegistroPanel({
             <tbody>
               {rows.map((row) => (
                 <tr key={row.id} className="border-t border-slate-100">
-                  <td className="px-3 py-2 font-mono">{row.barcodeId}</td>
+                  <td className="px-3 py-2 font-mono">{row.cardPending || !row.barcodeId ? 'Sin código' : row.barcodeId}</td>
                   <td className="px-3 py-2">
                     {row.fullName}
-                    <span className="block text-slate-400">{row.phone}</span>
+                    <span className="block text-slate-400">{row.whatsapp || row.phone}</span>
+                    {row.inePhotoDataUrl && (
+                      <a href={row.inePhotoDataUrl} target="_blank" rel="noreferrer" className="text-[11px] text-slate-500 underline">
+                        Ver INE
+                      </a>
+                    )}
                   </td>
                   <td className="px-3 py-2 tabular-nums">{row.currentStreak}</td>
                   <td className="px-3 py-2 tabular-nums">{row.paidInstallments}</td>
@@ -805,7 +881,7 @@ function CardsPanel() {
 
   return (
     <section className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3">
-      <p className="text-sm text-slate-600">Reserva códigos CRD y imprímelos. El cliente se da de alta al escanear la tarjeta.</p>
+      <p className="text-sm text-slate-600">Reserva códigos CRD y imprímelos. Después de la venta, en Alta se escanea ese código.</p>
       <div className="flex gap-2">
         <input
           value={quantity}
