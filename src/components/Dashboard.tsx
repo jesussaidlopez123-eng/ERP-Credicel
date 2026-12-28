@@ -105,7 +105,7 @@ import {
   yieldToUi
 } from '../lib/historyWindow';
 import { money, newUniqueId } from '../lib/ids';
-import { createLoyaltyFromSale, deletePendingLoyaltyForTicket } from '../lib/loyaltyStore';
+import { createLoyaltyFromSale, deleteLoyaltyForTicket } from '../lib/loyaltyStore';
 import { saleCardReady } from '../lib/loyaltySaleCard';
 import { persistLocalBranchFund, resolveOpeningCashFund } from '../lib/cashFund';
 import { mergeRepairPriceCatalog, repairPriceFingerprint } from '../lib/repairPriceCatalog';
@@ -1614,7 +1614,7 @@ export default function Dashboard({
         .map((item) => normalizeImei(item.metadata?.imei))
         .filter(Boolean);
       if (ticketImeis.length > 0) enrichedTicket.imeis = ticketImeis;
-      const pendingCards = enrichedTicket.items.flatMap((item) => {
+      const saleCards = enrichedTicket.items.flatMap((item) => {
         const meta = item.metadata;
         if (meta?.saleType !== 'credito' || !meta.imei) return [];
         const ready = saleCardReady({
@@ -1805,7 +1805,7 @@ export default function Dashboard({
         setCreditAccounts((prev) => [account, ...prev]);
         saveCreditAccountToFirestore(account).catch((err) => console.error('Error saving credit account:', err));
       }
-      const card = pendingCards.find((row) => row.imei.replace(/\D/g, '') === String(meta?.imei || '').replace(/\D/g, ''));
+      const card = saleCards.find((row) => row.imei.replace(/\D/g, '') === String(meta?.imei || '').replace(/\D/g, ''));
       if (card) {
         try {
           await createLoyaltyFromSale(card);
@@ -1874,7 +1874,7 @@ export default function Dashboard({
       reason: reason || 'Error de captura de operador',
       operatorName: currentOperator.name
     });
-    await deletePendingLoyaltyForTicket(ticketId).catch((err) =>
+    await deleteLoyaltyForTicket(ticketId).catch((err) =>
       console.warn('No se pudo quitar la ficha pendiente de la venta cancelada:', err)
     );
 

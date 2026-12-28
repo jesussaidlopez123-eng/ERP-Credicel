@@ -5,11 +5,6 @@ export function loyaltyPlatformFromSale(raw: string): LoyaltyPlatform {
   return raw.toUpperCase().includes('PAY') ? 'PAYJOY' : 'KREDIYA';
 }
 
-export function pendingLoyaltyId(imei: string): string {
-  const digits = imei.replace(/\D/g, '');
-  return `pend-${digits || imei.trim()}`;
-}
-
 export function whatsappDigits(raw: string): string {
   return raw.replace(/\D/g, '').slice(-10);
 }
@@ -33,43 +28,6 @@ export type SaleCardInput = {
   now?: string;
 };
 
-export function loyaltyFromSale(input: SaleCardInput): LoyaltyCustomer {
-  const imei = input.imei.trim();
-  const now = input.now || new Date().toISOString();
-  const whatsapp = whatsappDigits(input.whatsapp);
-  const parsed = parseLoyaltyBarcode(input.barcodeId);
-  const barcodeId = parsed.ok ? parsed.barcodeId : '';
-  return {
-    id: barcodeId || pendingLoyaltyId(imei),
-    barcodeId,
-    cardPending: !barcodeId,
-    fullName: input.clientName.trim(),
-    phone: whatsapp,
-    whatsapp,
-    platform: loyaltyPlatformFromSale(input.platform),
-    model: input.model.trim(),
-    imei,
-    tagCurp: input.tagCurp.trim().toUpperCase(),
-    address: input.address.trim(),
-    installmentAmount: input.installmentAmount,
-    totalWeeks: input.totalWeeks,
-    currentStreak: 0,
-    paidInstallments: 0,
-    status: 'activo',
-    branchId: input.branchId,
-    branchName: input.branchName,
-    createdByName: input.operatorName,
-    createdAt: now,
-    updatedAt: now,
-    originTicketId: input.ticketId,
-    inePhotoDataUrl: input.inePhotoDataUrl
-  };
-}
-
-export function pendingLoyaltyFromSale(input: SaleCardInput): LoyaltyCustomer {
-  return loyaltyFromSale({ ...input, barcodeId: '' });
-}
-
 export function saleCardReady(input: {
   whatsapp: string;
   installmentAmount: number;
@@ -88,4 +46,36 @@ export function saleCardReady(input: {
   const parsed = parseLoyaltyBarcode(input.barcodeId);
   if (parsed.ok === false) return parsed.error;
   return null;
+}
+
+export function loyaltyFromSale(input: SaleCardInput): LoyaltyCustomer {
+  const parsed = parseLoyaltyBarcode(input.barcodeId);
+  if (parsed.ok === false) throw new Error(parsed.error);
+  const now = input.now || new Date().toISOString();
+  const whatsapp = whatsappDigits(input.whatsapp);
+  return {
+    id: parsed.barcodeId,
+    barcodeId: parsed.barcodeId,
+    cardPending: false,
+    fullName: input.clientName.trim(),
+    phone: whatsapp,
+    whatsapp,
+    platform: loyaltyPlatformFromSale(input.platform),
+    model: input.model.trim(),
+    imei: input.imei.trim(),
+    tagCurp: input.tagCurp.trim().toUpperCase(),
+    address: input.address.trim(),
+    installmentAmount: input.installmentAmount,
+    totalWeeks: input.totalWeeks,
+    currentStreak: 0,
+    paidInstallments: 0,
+    status: 'activo',
+    branchId: input.branchId,
+    branchName: input.branchName,
+    createdByName: input.operatorName,
+    createdAt: now,
+    updatedAt: now,
+    originTicketId: input.ticketId,
+    inePhotoDataUrl: input.inePhotoDataUrl
+  };
 }
