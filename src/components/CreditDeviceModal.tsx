@@ -23,8 +23,8 @@ import ProductSearchSelect from './ProductSearchSelect';
 import { findImeiInInventory, branchDisplayShort, getBranchStockQty } from '../lib/inventoryRules';
 import { canonicalImei, imeiDigits, looksLikePhoneImeiScan, resolveSaleImei } from '../lib/imeiInventory';
 import { findProductByScanCode } from '../lib/productSearch';
-import { compressLoyaltyPhoto } from '../lib/loyaltyPhoto';
 import { saleCardReady, whatsappDigits } from '../lib/loyaltySaleCard';
+import LoyaltyCameraCapture from './LoyaltyCameraCapture';
 
 interface CreditDeviceModalProps {
   isOpen: boolean;
@@ -58,7 +58,6 @@ export default function CreditDeviceModal({
   const [installmentAmount, setInstallmentAmount] = useState('');
   const [totalWeeks, setTotalWeeks] = useState('');
   const [inePhotoDataUrl, setInePhotoDataUrl] = useState('');
-  const [photoBusy, setPhotoBusy] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
 
   const activeBranchId = currentBranch?.id || 'b-matriz';
@@ -221,7 +220,6 @@ export default function CreditDeviceModal({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setValidationError(null);
-    if (photoBusy) return;
 
     const cleanImei = resolveSaleImei(imei);
     const totalEquipmentPrice = parseFloat(fullPriceInput) || (selectedEquipment?.price || 0);
@@ -659,30 +657,12 @@ export default function CreditDeviceModal({
                   />
                 </div>
               </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Foto de la INE *</label>
-                <input
-                  type="file"
-                  accept="image/*"
-                  capture="environment"
-                  className="block w-full text-xs"
-                  onChange={(event) => {
-                    const file = event.target.files?.[0];
-                    event.target.value = '';
-                    if (!file) return;
-                    setPhotoBusy(true);
-                    setValidationError(null);
-                    void compressLoyaltyPhoto(file)
-                      .then((photo) => setInePhotoDataUrl(photo))
-                      .catch((err) => setValidationError(err instanceof Error ? err.message : 'No se pudo leer la foto de la INE.'))
-                      .finally(() => setPhotoBusy(false));
-                  }}
-                />
-                {photoBusy && <p className="mt-1 text-[11px] text-slate-500">Preparando la foto…</p>}
-                {inePhotoDataUrl && (
-                  <img src={inePhotoDataUrl} alt="INE del cliente" className="mt-2 h-24 rounded-lg border border-slate-200 object-cover" />
-                )}
-              </div>
+              <LoyaltyCameraCapture
+                label="Foto de la INE *"
+                photoDataUrl={inePhotoDataUrl}
+                onPhoto={setInePhotoDataUrl}
+                onError={setValidationError}
+              />
               <p className="text-[11px] text-slate-500">
                 Al cobrar el enganche se genera la ficha de fidelidad. En Alta solo se escanea el código de la tarjeta.
               </p>

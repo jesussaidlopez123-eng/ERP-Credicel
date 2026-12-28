@@ -3,7 +3,7 @@ import JsBarcode from 'jsbarcode';
 import type { Branch, Operator } from '../types';
 import { normalizeRole } from '../lib/roles';
 import { parseLoyaltyBarcode } from '../lib/loyaltyBarcode';
-import { compressLoyaltyPhoto } from '../lib/loyaltyPhoto';
+import LoyaltyCameraCapture from './LoyaltyCameraCapture';
 import {
   defaultLoyaltySettings,
   delayedWeeks,
@@ -298,10 +298,8 @@ function ReceptionPanel({
 
 function WinPhoto({ reward, onClose }: { reward: LoyaltyReward; onClose: () => void }) {
   const [error, setError] = useState('');
-  const upload = async (file?: File | null) => {
-    if (!file) return;
+  const upload = async (photo: string) => {
     try {
-      const photo = await compressLoyaltyPhoto(file);
       await saveLoyaltyRewardPhoto(reward.id, photo);
       onClose();
     } catch (err) {
@@ -313,10 +311,7 @@ function WinPhoto({ reward, onClose }: { reward: LoyaltyReward; onClose: () => v
       <p className="text-sm font-semibold text-emerald-950">El cliente ganó</p>
       <p className="text-lg font-semibold">{reward.customerName}</p>
       <p className="text-sm">{reward.rewardName}</p>
-      <label className="inline-flex rounded-lg bg-slate-900 px-3 py-2 text-xs text-white cursor-pointer">
-        Subir foto
-        <input type="file" accept="image/*" capture="environment" className="hidden" onChange={(event) => void upload(event.target.files?.[0])} />
-      </label>
+      <LoyaltyCameraCapture label="Foto del premio" onPhoto={(photo) => void upload(photo)} onError={setError} />
       <button type="button" onClick={onClose} className="ml-2 text-xs underline">
         Subir después
       </button>
@@ -573,22 +568,17 @@ function EvidencePanel({ rewards }: { rewards: LoyaltyReward[] }) {
           <p className="text-xs text-slate-500">
             {reward.rewardName} · {reward.branchName} · {reward.unlockedByName}
           </p>
-          <label className="mt-2 inline-flex rounded-lg bg-slate-900 px-3 py-2 text-xs text-white cursor-pointer">
-            Subir foto
-            <input
-              type="file"
-              accept="image/*"
-              capture="environment"
-              className="hidden"
-              onChange={(event) => {
-                const file = event.target.files?.[0];
-                if (!file) return;
-                void compressLoyaltyPhoto(file)
-                  .then((photo) => saveLoyaltyRewardPhoto(reward.id, photo))
-                  .catch((err) => setError(err instanceof Error ? err.message : 'No se pudo subir la foto.'));
+          <div className="mt-2">
+            <LoyaltyCameraCapture
+              label="Foto del premio"
+              onPhoto={(photo) => {
+                void saveLoyaltyRewardPhoto(reward.id, photo).catch((err) =>
+                  setError(err instanceof Error ? err.message : 'No se pudo subir la foto.')
+                );
               }}
+              onError={setError}
             />
-          </label>
+          </div>
         </div>
       ))}
       {error && <p className="text-xs text-rose-700">{error}</p>}
