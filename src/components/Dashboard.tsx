@@ -105,7 +105,7 @@ import {
   yieldToUi
 } from '../lib/historyWindow';
 import { money, newUniqueId } from '../lib/ids';
-import { createPendingLoyaltyFromSale, deletePendingLoyaltyForTicket } from '../lib/loyaltyStore';
+import { createLoyaltyFromSale, deletePendingLoyaltyForTicket } from '../lib/loyaltyStore';
 import { saleCardReady } from '../lib/loyaltySaleCard';
 import { persistLocalBranchFund, resolveOpeningCashFund } from '../lib/cashFund';
 import { mergeRepairPriceCatalog, repairPriceFingerprint } from '../lib/repairPriceCatalog';
@@ -1621,7 +1621,8 @@ export default function Dashboard({
           whatsapp: meta.clientPhone || '',
           installmentAmount: Number(meta.installmentAmount) || 0,
           totalWeeks: Number(meta.totalWeeks) || 0,
-          inePhotoDataUrl: meta.inePhotoDataUrl || ''
+          inePhotoDataUrl: meta.inePhotoDataUrl || '',
+          barcodeId: meta.loyaltyBarcode || ''
         });
         if (ready) return [];
         return [{
@@ -1633,6 +1634,7 @@ export default function Dashboard({
           installmentAmount: Number(meta.installmentAmount) || 0,
           totalWeeks: Number(meta.totalWeeks) || 0,
           inePhotoDataUrl: meta.inePhotoDataUrl || '',
+          barcodeId: meta.loyaltyBarcode || '',
           branchId: enrichedTicket.branchId,
           branchName: getBranchDisplayName(enrichedTicket.branchId),
           operatorName: enrichedTicket.operatorName || currentOperator.name,
@@ -1802,7 +1804,7 @@ export default function Dashboard({
       const card = pendingCards.find((row) => row.imei.replace(/\D/g, '') === String(meta?.imei || '').replace(/\D/g, ''));
       if (card) {
         try {
-          await createPendingLoyaltyFromSale(card);
+          await createLoyaltyFromSale(card);
         } catch (cardErr) {
           console.error('No se pudo generar la ficha de fidelidad:', cardErr);
           window.alert('La venta quedó guardada, pero no se generó la ficha de fidelidad. Avisa a administración.');

@@ -1,3 +1,4 @@
+import { parseLoyaltyBarcode } from './loyaltyBarcode';
 import type { LoyaltyCustomer, LoyaltyPlatform } from './loyaltyRules';
 
 export function loyaltyPlatformFromSale(raw: string): LoyaltyPlatform {
@@ -22,6 +23,7 @@ export type SaleCardInput = {
   installmentAmount: number;
   totalWeeks: number;
   inePhotoDataUrl: string;
+  barcodeId: string;
   branchId: string;
   branchName: string;
   operatorName: string;
@@ -29,14 +31,16 @@ export type SaleCardInput = {
   now?: string;
 };
 
-export function pendingLoyaltyFromSale(input: SaleCardInput): LoyaltyCustomer {
+export function loyaltyFromSale(input: SaleCardInput): LoyaltyCustomer {
   const imei = input.imei.trim();
   const now = input.now || new Date().toISOString();
   const whatsapp = whatsappDigits(input.whatsapp);
+  const parsed = parseLoyaltyBarcode(input.barcodeId);
+  const barcodeId = parsed.ok ? parsed.barcodeId : '';
   return {
-    id: pendingLoyaltyId(imei),
-    barcodeId: '',
-    cardPending: true,
+    id: barcodeId || pendingLoyaltyId(imei),
+    barcodeId,
+    cardPending: !barcodeId,
     fullName: input.clientName.trim(),
     phone: whatsapp,
     whatsapp,
@@ -59,15 +63,22 @@ export function pendingLoyaltyFromSale(input: SaleCardInput): LoyaltyCustomer {
   };
 }
 
+export function pendingLoyaltyFromSale(input: SaleCardInput): LoyaltyCustomer {
+  return loyaltyFromSale({ ...input, barcodeId: '' });
+}
+
 export function saleCardReady(input: {
   whatsapp: string;
   installmentAmount: number;
   totalWeeks: number;
   inePhotoDataUrl: string;
+  barcodeId: string;
 }): string | null {
   if (whatsappDigits(input.whatsapp).length !== 10) return 'El WhatsApp debe tener 10 dígitos.';
   if (!(input.installmentAmount > 0)) return 'El abono semanal es obligatorio.';
   if (!Number.isInteger(input.totalWeeks) || input.totalWeeks < 1) return 'Las semanas totales son obligatorias.';
   if (!input.inePhotoDataUrl.startsWith('data:image/')) return 'Falta la foto de la INE.';
+  const parsed = parseLoyaltyBarcode(input.barcodeId);
+  if (parsed.ok === false) return parsed.error;
   return null;
 }

@@ -87,8 +87,8 @@ export default function FidelityModule({ currentBranch, currentOperator }: Props
           <h1 className="text-lg font-semibold tracking-tight">Fidelidad</h1>
           <p className="text-xs text-slate-500">
             {isAdmin
-              ? 'La venta a crédito genera la ficha. En Alta solo se escanea el código de la tarjeta.'
-              : 'La venta genera la ficha. En Alta escanea el código. Luego recepción y evidencias.'}
+              ? 'La venta a crédito da de alta la tarjeta con su código. Alta queda para ventas que se cobraron antes.'
+              : 'La venta a crédito da de alta la tarjeta. Luego recepción y evidencias.'}
           </p>
         </div>
         <div className="flex gap-1 overflow-x-auto pb-1">

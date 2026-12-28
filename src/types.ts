@@ -167,6 +167,7 @@ export interface CartItemMetadata {
   financingPlatform?: string; // e.g. PayJoy, Macropay, CrediCel, DMI, etc.
   installmentAmount?: number;
   totalWeeks?: number;
+  loyaltyBarcode?: string;
   /** Solo viaja en memoria hasta guardar la venta. No se queda en el ticket. */
   inePhotoDataUrl?: string;
 

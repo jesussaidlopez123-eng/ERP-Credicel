@@ -24,6 +24,8 @@ import { findImeiInInventory, branchDisplayShort, getBranchStockQty } from '../l
 import { canonicalImei, imeiDigits, looksLikePhoneImeiScan, resolveSaleImei } from '../lib/imeiInventory';
 import { findProductByScanCode } from '../lib/productSearch';
 import { saleCardReady, whatsappDigits } from '../lib/loyaltySaleCard';
+import { parseLoyaltyBarcode } from '../lib/loyaltyBarcode';
+import { loyaltyCardTaken } from '../lib/loyaltyStore';
 import LoyaltyCameraCapture from './LoyaltyCameraCapture';
 
 interface CreditDeviceModalProps {
@@ -36,6 +38,11 @@ interface CreditDeviceModalProps {
 }
 
 const COMMON_PLATFORMS = ['CrediYa', 'PayJoy'] as const;
+
+function normalizedCardCode(raw: string): string | undefined {
+  const parsed = parseLoyaltyBarcode(raw);
+  return parsed.ok === false ? undefined : parsed.barcodeId;
+}
 
 export default function CreditDeviceModal({
   isOpen,
@@ -58,6 +65,7 @@ export default function CreditDeviceModal({
   const [installmentAmount, setInstallmentAmount] = useState('');
   const [totalWeeks, setTotalWeeks] = useState('');
   const [inePhotoDataUrl, setInePhotoDataUrl] = useState('');
+  const [cardCode, setCardCode] = useState('');
   const [validationError, setValidationError] = useState<string | null>(null);
 
   const activeBranchId = currentBranch?.id || 'b-matriz';
@@ -220,6 +228,10 @@ export default function CreditDeviceModal({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setValidationError(null);
+    void finishSale();
+  };
+
+  const finishSale = async () => {
 
     const cleanImei = resolveSaleImei(imei);
     const totalEquipmentPrice = parseFloat(fullPriceInput) || (selectedEquipment?.price || 0);
@@ -238,10 +250,21 @@ export default function CreditDeviceModal({
         whatsapp: clientPhone,
         installmentAmount: Number(installmentAmount),
         totalWeeks: Number(totalWeeks),
-        inePhotoDataUrl
+        inePhotoDataUrl,
+        barcodeId: cardCode
       });
       if (cardError) {
         setValidationError(cardError);
+        return;
+      }
+      try {
+        if (await loyaltyCardTaken(cardCode)) {
+          const parsed = parseLoyaltyBarcode(cardCode);
+          setValidationError(`La tarjeta ${parsed.ok ? parsed.barcodeId : cardCode} ya está dada de alta.`);
+          return;
+        }
+      } catch {
+        setValidationError('No se pudo revisar si la tarjeta ya existe. Inténtalo de nuevo.');
         return;
       }
     }
@@ -309,6 +332,7 @@ export default function CreditDeviceModal({
         installmentAmount: saleMode === 'credito' ? Number(installmentAmount) : undefined,
         totalWeeks: saleMode === 'credito' ? Number(totalWeeks) : undefined,
         inePhotoDataUrl: saleMode === 'credito' ? inePhotoDataUrl : undefined,
+        loyaltyBarcode: saleMode === 'credito' ? normalizedCardCode(cardCode) : undefined,
       }
     );
 
@@ -323,6 +347,7 @@ export default function CreditDeviceModal({
     setInstallmentAmount('');
     setTotalWeeks('');
     setInePhotoDataUrl('');
+    setCardCode('');
     setValidationError(null);
     onClose();
   };
@@ -663,8 +688,26 @@ export default function CreditDeviceModal({
                 onPhoto={setInePhotoDataUrl}
                 onError={setValidationError}
               />
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Código de la tarjeta *</label>
+                <input
+                  value={cardCode}
+                  onChange={(e) => setCardCode(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      const parsed = parseLoyaltyBarcode(cardCode);
+                      if (parsed.ok === false) setValidationError(parsed.error);
+                      else setCardCode(parsed.barcodeId);
+                    }
+                  }}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm font-mono font-bold text-slate-900 focus:ring-2 focus:ring-slate-600 focus:outline-none"
+                  placeholder="Escanea CRD-000123"
+                  autoComplete="off"
+                />
+              </div>
               <p className="text-[11px] text-slate-500">
-                Al cobrar el enganche se genera la ficha de fidelidad. En Alta solo se escanea el código de la tarjeta.
+                Al cobrar el enganche queda dada de alta la tarjeta con este código.
               </p>
             </div>
           )}

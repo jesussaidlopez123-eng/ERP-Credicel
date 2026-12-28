@@ -11,7 +11,7 @@ import {
 import { db, cleanForFirestore } from './firebase';
 import { newUniqueId } from './ids';
 import { parseLoyaltyBarcode } from './loyaltyBarcode';
-import { pendingLoyaltyFromSale, pendingLoyaltyId, type SaleCardInput } from './loyaltySaleCard';
+import { loyaltyFromSale, pendingLoyaltyId, type SaleCardInput } from './loyaltySaleCard';
 import {
   applyLoyaltyAttendance,
   defaultLoyaltySettings,
@@ -96,20 +96,32 @@ export async function createLoyaltyCustomer(customer: LoyaltyCustomer): Promise<
   });
 }
 
-/** Crea la ficha al cobrar el crédito. El código de la tarjeta se asigna después. */
-export async function createPendingLoyaltyFromSale(input: SaleCardInput): Promise<void> {
-  const customer = pendingLoyaltyFromSale(input);
-  const pendingRef = doc(db, LOYALTY_CUSTOMERS, customer.id);
+export async function loyaltyCardTaken(rawCode: string): Promise<boolean> {
+  const parsed = parseLoyaltyBarcode(rawCode);
+  if (parsed.ok === false) return false;
+  const snap = await getDoc(doc(db, LOYALTY_CUSTOMERS, parsed.barcodeId));
+  return snap.exists();
+}
+
+/** Crea la ficha al cobrar el crédito, ya con el código de la tarjeta. */
+export async function createLoyaltyFromSale(input: SaleCardInput): Promise<void> {
+  const customer = loyaltyFromSale(input);
+  if (!customer.barcodeId) throw new Error('Falta el código de la tarjeta.');
+  const cardRef = doc(db, LOYALTY_CUSTOMERS, customer.barcodeId);
   const existing = await getDocs(collection(db, LOYALTY_CUSTOMERS));
-  let already = false;
+  let sameImei = false;
   existing.forEach((item) => {
     const row = item.data() as LoyaltyCustomer;
     if (row.imei && row.imei.replace(/\D/g, '') === customer.imei.replace(/\D/g, '') && row.status === 'activo') {
-      already = true;
+      sameImei = true;
     }
   });
-  if (already) return;
-  await setDoc(pendingRef, cleanForFirestore(customer));
+  if (sameImei) return;
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(cardRef);
+    if (snap.exists()) throw new Error(`La tarjeta ${customer.barcodeId} ya está dada de alta.`);
+    tx.set(cardRef, cleanForFirestore(customer));
+  });
 }
 
 export async function assignLoyaltyCardCode(pendingId: string, rawCode: string): Promise<LoyaltyCustomer> {
@@ -144,7 +156,8 @@ export async function deletePendingLoyaltyForTicket(ticketId: string): Promise<v
   let count = 0;
   snapshot.forEach((item) => {
     const row = item.data() as LoyaltyCustomer;
-    if (row.cardPending && row.originTicketId === ticketId) {
+    const fromThisSale = row.originTicketId === ticketId && (row.paidInstallments || 0) === 0;
+    if (fromThisSale && (row.cardPending || row.barcodeId)) {
       batch.delete(item.ref);
       count += 1;
     }
