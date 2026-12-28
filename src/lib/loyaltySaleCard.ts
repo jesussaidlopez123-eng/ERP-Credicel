@@ -24,6 +24,8 @@ export type SaleCardInput = {
   totalWeeks: number;
   inePhotoDataUrl: string;
   barcodeId: string;
+  address: string;
+  tagCurp: string;
   branchId: string;
   branchName: string;
   operatorName: string;
@@ -47,7 +49,8 @@ export function loyaltyFromSale(input: SaleCardInput): LoyaltyCustomer {
     platform: loyaltyPlatformFromSale(input.platform),
     model: input.model.trim(),
     imei,
-    tagCurp: '',
+    tagCurp: input.tagCurp.trim().toUpperCase(),
+    address: input.address.trim(),
     installmentAmount: input.installmentAmount,
     totalWeeks: input.totalWeeks,
     currentStreak: 0,
@@ -73,11 +76,15 @@ export function saleCardReady(input: {
   totalWeeks: number;
   inePhotoDataUrl: string;
   barcodeId: string;
+  address: string;
+  tagCurp: string;
 }): string | null {
   if (whatsappDigits(input.whatsapp).length !== 10) return 'El WhatsApp debe tener 10 dígitos.';
   if (!(input.installmentAmount > 0)) return 'El abono semanal es obligatorio.';
   if (!Number.isInteger(input.totalWeeks) || input.totalWeeks < 1) return 'Las semanas totales son obligatorias.';
   if (!input.inePhotoDataUrl.startsWith('data:image/')) return 'Falta la foto de la INE.';
+  if (!input.address.trim()) return 'Falta la dirección de la INE.';
+  if (input.tagCurp.trim().length < 10) return 'Falta la CURP de la INE.';
   const parsed = parseLoyaltyBarcode(input.barcodeId);
   if (parsed.ok === false) return parsed.error;
   return null;

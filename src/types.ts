@@ -168,6 +168,8 @@ export interface CartItemMetadata {
   installmentAmount?: number;
   totalWeeks?: number;
   loyaltyBarcode?: string;
+  clientAddress?: string;
+  tagCurp?: string;
   /** Solo viaja en memoria hasta guardar la venta. No se queda en el ticket. */
   inePhotoDataUrl?: string;
 

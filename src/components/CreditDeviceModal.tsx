@@ -27,6 +27,7 @@ import { saleCardReady, whatsappDigits } from '../lib/loyaltySaleCard';
 import { parseLoyaltyBarcode } from '../lib/loyaltyBarcode';
 import { loyaltyCardTaken } from '../lib/loyaltyStore';
 import LoyaltyCameraCapture from './LoyaltyCameraCapture';
+import { readInePhoto } from '../lib/ineOcr';
 
 interface CreditDeviceModalProps {
   isOpen: boolean;
@@ -66,7 +67,30 @@ export default function CreditDeviceModal({
   const [totalWeeks, setTotalWeeks] = useState('');
   const [inePhotoDataUrl, setInePhotoDataUrl] = useState('');
   const [cardCode, setCardCode] = useState('');
+  const [clientAddress, setClientAddress] = useState('');
+  const [tagCurp, setTagCurp] = useState('');
+  const [ineReading, setIneReading] = useState(false);
+  const [ineNote, setIneNote] = useState('');
   const [validationError, setValidationError] = useState<string | null>(null);
+
+  const applyInePhoto = (photo: string) => {
+    setInePhotoDataUrl(photo);
+    setIneReading(true);
+    setIneNote('Leyendo nombre, dirección y CURP de la INE…');
+    void readInePhoto(photo)
+      .then((read) => {
+        if (read.fullName) setClientName(read.fullName);
+        if (read.address) setClientAddress(read.address);
+        if (read.curp) setTagCurp(read.curp);
+        if (!read.fullName && !read.address) {
+          setIneNote('No se alcanzó a leer la INE. Escribe el nombre y la dirección.');
+        } else {
+          setIneNote('Revisa el nombre y la dirección. Si la foto salió borrosa, corrígelos.');
+        }
+      })
+      .catch(() => setIneNote('No se pudo leer la INE. Escribe el nombre y la dirección.'))
+      .finally(() => setIneReading(false));
+  };
 
   const activeBranchId = currentBranch?.id || 'b-matriz';
   const isGenericSaleButton =
@@ -251,7 +275,9 @@ export default function CreditDeviceModal({
         installmentAmount: Number(installmentAmount),
         totalWeeks: Number(totalWeeks),
         inePhotoDataUrl,
-        barcodeId: cardCode
+        barcodeId: cardCode,
+        address: clientAddress,
+        tagCurp
       });
       if (cardError) {
         setValidationError(cardError);
@@ -333,6 +359,8 @@ export default function CreditDeviceModal({
         totalWeeks: saleMode === 'credito' ? Number(totalWeeks) : undefined,
         inePhotoDataUrl: saleMode === 'credito' ? inePhotoDataUrl : undefined,
         loyaltyBarcode: saleMode === 'credito' ? normalizedCardCode(cardCode) : undefined,
+        clientAddress: saleMode === 'credito' ? clientAddress.trim() : undefined,
+        tagCurp: saleMode === 'credito' ? tagCurp.trim().toUpperCase() : undefined,
       }
     );
 
@@ -348,6 +376,9 @@ export default function CreditDeviceModal({
     setTotalWeeks('');
     setInePhotoDataUrl('');
     setCardCode('');
+    setClientAddress('');
+    setTagCurp('');
+    setIneNote('');
     setValidationError(null);
     onClose();
   };
@@ -524,12 +555,24 @@ export default function CreditDeviceModal({
             </div>
           )}
 
+          {saleMode === 'credito' && (
+            <div className="space-y-2">
+              <LoyaltyCameraCapture
+                label="1. Foto de la INE *"
+                photoDataUrl={inePhotoDataUrl}
+                onPhoto={applyInePhoto}
+                onError={setValidationError}
+              />
+              {(ineReading || ineNote) && <p className="text-[11px] text-slate-600">{ineNote}</p>}
+            </div>
+          )}
+
           {/* Client Details */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1 flex items-center gap-1">
                 <User className="w-3.5 h-3.5 text-slate-600" />
-                Nombre del Cliente *
+                {saleMode === 'credito' ? 'Nombre, según la INE *' : 'Nombre del Cliente *'}
               </label>
               <input
                 type="text"
@@ -556,6 +599,30 @@ export default function CreditDeviceModal({
               />
             </div>
           </div>
+
+          {saleMode === 'credito' && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-bold text-slate-700 mb-1">Dirección, según la INE *</label>
+                <input
+                  value={clientAddress}
+                  onChange={(e) => setClientAddress(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-medium text-slate-900 focus:ring-2 focus:ring-slate-600 focus:outline-none"
+                  placeholder="Calle, número, colonia y ciudad"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">CURP *</label>
+                <input
+                  value={tagCurp}
+                  onChange={(e) => setTagCurp(e.target.value.toUpperCase())}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-mono font-medium text-slate-900 focus:ring-2 focus:ring-slate-600 focus:outline-none"
+                  placeholder="CURP de 18 caracteres"
+                  maxLength={18}
+                />
+              </div>
+            </div>
+          )}
 
           {/* Device Model & Scan IMEI */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -682,12 +749,6 @@ export default function CreditDeviceModal({
                   />
                 </div>
               </div>
-              <LoyaltyCameraCapture
-                label="Foto de la INE *"
-                photoDataUrl={inePhotoDataUrl}
-                onPhoto={setInePhotoDataUrl}
-                onError={setValidationError}
-              />
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">Código de la tarjeta *</label>
                 <input

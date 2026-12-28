@@ -16,6 +16,8 @@ const card = pendingLoyaltyFromSale({
   totalWeeks: 40,
   inePhotoDataUrl: 'data:image/jpeg;base64,abc',
   barcodeId: '',
+  address: 'Calle Juárez 120',
+  tagCurp: 'LOGM800101MSLPRR09',
   branchId: 'b-matriz',
   branchName: 'Matriz',
   operatorName: 'Caja',
@@ -37,6 +39,8 @@ const assigned = loyaltyFromSale({
   totalWeeks: 40,
   inePhotoDataUrl: 'data:image/jpeg;base64,abc',
   barcodeId: 'CRD-000123',
+  address: 'Calle Juárez 120',
+  tagCurp: 'LOGM800101MSLPRR09',
   branchId: 'b-matriz',
   branchName: 'Matriz',
   operatorName: 'Caja',
@@ -46,7 +50,9 @@ const assigned = loyaltyFromSale({
 assert.equal(assigned.cardPending, false);
 assert.equal(assigned.barcodeId, 'CRD-000123');
 assert.equal(assigned.id, 'CRD-000123');
-assert.equal(saleCardReady({ whatsapp: '6441234567', installmentAmount: 350, totalWeeks: 40, inePhotoDataUrl: 'data:image/jpeg;base64,abc', barcodeId: 'CRD-000123' }), null);
-assert.equal(saleCardReady({ whatsapp: '123', installmentAmount: 350, totalWeeks: 40, inePhotoDataUrl: 'data:image/jpeg;base64,abc', barcodeId: 'CRD-000123' }), 'El WhatsApp debe tener 10 dígitos.');
-assert.equal(saleCardReady({ whatsapp: '6441234567', installmentAmount: 350, totalWeeks: 40, inePhotoDataUrl: '', barcodeId: 'CRD-000123' }), 'Falta la foto de la INE.');
-assert.equal(saleCardReady({ whatsapp: '6441234567', installmentAmount: 350, totalWeeks: 40, inePhotoDataUrl: 'data:image/jpeg;base64,abc', barcodeId: '' }), 'Escanea o escribe el código de la tarjeta.');
+const ready = { whatsapp: '6441234567', installmentAmount: 350, totalWeeks: 40, inePhotoDataUrl: 'data:image/jpeg;base64,abc', barcodeId: 'CRD-000123', address: 'Calle Juárez 120', tagCurp: 'LOGM800101MSLPRR09' };
+assert.equal(saleCardReady(ready), null);
+assert.equal(saleCardReady({ ...ready, whatsapp: '123' }), 'El WhatsApp debe tener 10 dígitos.');
+assert.equal(saleCardReady({ ...ready, inePhotoDataUrl: '' }), 'Falta la foto de la INE.');
+assert.equal(saleCardReady({ ...ready, barcodeId: '' }), 'Escanea o escribe el código de la tarjeta.');
+assert.equal(saleCardReady({ ...ready, address: '' }), 'Falta la dirección de la INE.');

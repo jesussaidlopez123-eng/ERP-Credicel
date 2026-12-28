@@ -1622,7 +1622,9 @@ export default function Dashboard({
           installmentAmount: Number(meta.installmentAmount) || 0,
           totalWeeks: Number(meta.totalWeeks) || 0,
           inePhotoDataUrl: meta.inePhotoDataUrl || '',
-          barcodeId: meta.loyaltyBarcode || ''
+          barcodeId: meta.loyaltyBarcode || '',
+          address: meta.clientAddress || '',
+          tagCurp: meta.tagCurp || ''
         });
         if (ready) return [];
         return [{
@@ -1635,6 +1637,8 @@ export default function Dashboard({
           totalWeeks: Number(meta.totalWeeks) || 0,
           inePhotoDataUrl: meta.inePhotoDataUrl || '',
           barcodeId: meta.loyaltyBarcode || '',
+          address: meta.clientAddress || '',
+          tagCurp: meta.tagCurp || '',
           branchId: enrichedTicket.branchId,
           branchName: getBranchDisplayName(enrichedTicket.branchId),
           operatorName: enrichedTicket.operatorName || currentOperator.name,

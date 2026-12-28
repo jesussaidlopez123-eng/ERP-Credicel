@@ -28,6 +28,7 @@ export type LoyaltyCustomer = {
   model: string;
   imei: string;
   tagCurp: string;
+  address?: string;
   /** La venta ya creó la ficha; falta escanear el código CRD. */
   cardPending?: boolean;
   originTicketId?: string;

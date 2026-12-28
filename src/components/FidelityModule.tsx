@@ -751,6 +751,7 @@ function RegistroPanel({
                   <td className="px-3 py-2">
                     {row.fullName}
                     <span className="block text-slate-400">{row.whatsapp || row.phone}</span>
+                    {row.address && <span className="block text-slate-400">{row.address}</span>}
                     {row.inePhotoDataUrl && (
                       <a href={row.inePhotoDataUrl} target="_blank" rel="noreferrer" className="text-[11px] text-slate-500 underline">
                         Ver INE
