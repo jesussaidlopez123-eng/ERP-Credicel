@@ -2,6 +2,7 @@ import {
   collection,
   doc,
   getDoc,
+  getDocs,
   onSnapshot,
   runTransaction,
   setDoc,
@@ -19,7 +20,12 @@ import {
   type LoyaltyReward,
   type LoyaltySettings
 } from './loyaltyRules';
-import { nextCardSequenceAfterImport, type LoyaltyImportRow } from './loyaltyImport';
+import {
+  isOtherBranchLoyaltyAlta,
+  loyaltyPlaceFromAlta,
+  nextCardSequenceAfterImport,
+  type LoyaltyImportRow
+} from './loyaltyImport';
 
 export const LOYALTY_CUSTOMERS = 'loyaltyCustomers';
 export const LOYALTY_PAYMENTS = 'loyaltyPayments';
@@ -150,12 +156,24 @@ export async function registerLoyaltyAttendance(params: {
   });
 }
 
+function storedLoyaltyPlace(customer: LoyaltyCustomer): { branchId: string; branchName: string } | null {
+  return loyaltyPlaceFromAlta(customer.createdByName) || loyaltyPlaceFromAlta(customer.branchName) || loyaltyPlaceFromAlta(customer.branchId);
+}
+
+function shouldDropImportedCustomer(customer: LoyaltyCustomer): boolean {
+  if (storedLoyaltyPlace(customer)) return false;
+  if (isOtherBranchLoyaltyAlta(customer.createdByName)) return true;
+  return customer.branchId === 'all' || customer.branchName === 'Importado';
+}
+
 export async function importLoyaltyCustomers(
   rows: LoyaltyImportRow[],
-  existingBarcodes: Set<string>
-): Promise<{ imported: number; skipped: number }> {
-  const fresh = rows.filter((row) => !existingBarcodes.has(row.customer.barcodeId));
+  existingCustomers: LoyaltyCustomer[]
+): Promise<{ imported: number; skipped: number; removed: number; reassigned: number }> {
+  const existingByBarcode = new Map(existingCustomers.map((row) => [row.barcodeId, row]));
+  const fresh = rows.filter((row) => !existingByBarcode.has(row.customer.barcodeId));
   let imported = 0;
+  let reassigned = 0;
   for (let offset = 0; offset < fresh.length; offset += 400) {
     const chunk = fresh.slice(offset, offset + 400);
     const batch = writeBatch(db);
@@ -183,6 +201,58 @@ export async function importLoyaltyCustomers(
     imported += chunk.length;
   }
 
+  const kept = new Set(rows.map((row) => row.customer.barcodeId));
+  const updates = existingCustomers.filter((customer) => {
+    if (!kept.has(customer.barcodeId)) return false;
+    const place = rows.find((row) => row.customer.barcodeId === customer.barcodeId)?.customer;
+    return Boolean(place && (customer.branchId !== place.branchId || customer.branchName !== place.branchName || customer.createdByName !== place.createdByName));
+  });
+  for (let offset = 0; offset < updates.length; offset += 400) {
+    const chunk = updates.slice(offset, offset + 400);
+    const batch = writeBatch(db);
+    for (const customer of chunk) {
+      const place = rows.find((row) => row.customer.barcodeId === customer.barcodeId)?.customer;
+      if (!place) continue;
+      batch.set(
+        doc(db, LOYALTY_CUSTOMERS, customer.barcodeId),
+        cleanForFirestore({
+          branchId: place.branchId,
+          branchName: place.branchName,
+          createdByName: place.createdByName,
+          updatedAt: new Date().toISOString()
+        }),
+        { merge: true }
+      );
+    }
+    await batch.commit();
+    reassigned += chunk.length;
+  }
+
+  const drop = existingCustomers.filter((customer) => !kept.has(customer.barcodeId) && shouldDropImportedCustomer(customer));
+  const dropIds = new Set(drop.map((customer) => customer.barcodeId));
+  let removed = 0;
+  if (dropIds.size > 0) {
+    const rewardSnap = await getDocs(collection(db, LOYALTY_REWARDS));
+    const rewardIds: string[] = [];
+    rewardSnap.forEach((item) => {
+      const reward = item.data() as LoyaltyReward;
+      if (dropIds.has(reward.barcodeId) || dropIds.has(reward.customerId)) rewardIds.push(item.id);
+    });
+    const deletes: { kind: 'customer' | 'reward'; id: string }[] = [
+      ...[...dropIds].map((id) => ({ kind: 'customer' as const, id })),
+      ...rewardIds.map((id) => ({ kind: 'reward' as const, id }))
+    ];
+    for (let offset = 0; offset < deletes.length; offset += 400) {
+      const chunk = deletes.slice(offset, offset + 400);
+      const batch = writeBatch(db);
+      for (const item of chunk) {
+        batch.delete(doc(db, item.kind === 'customer' ? LOYALTY_CUSTOMERS : LOYALTY_REWARDS, item.id));
+      }
+      await batch.commit();
+    }
+    removed = dropIds.size;
+  }
+
   const settingsRef = doc(db, LOYALTY_SETTINGS, 'default');
   await runTransaction(db, async (tx) => {
     const snap = await tx.get(settingsRef);
@@ -198,7 +268,7 @@ export async function importLoyaltyCustomers(
     }
   });
 
-  return { imported, skipped: rows.length - imported };
+  return { imported, skipped: rows.length - imported, removed, reassigned };
 }
 
 export async function saveLoyaltyRewardPhoto(rewardId: string, photoDataUrl: string): Promise<void> {

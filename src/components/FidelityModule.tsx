@@ -531,25 +531,27 @@ function RegistroPanel({
   settings: LoyaltySettings;
 }) {
   const [query, setQuery] = useState('');
+  const [place, setPlace] = useState<'todas' | 'b-matriz' | 'b-huatabampo'>('todas');
   const [importMessage, setImportMessage] = useState('');
   const [importing, setImporting] = useState(false);
   const rows = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    if (!needle) return customers;
-    return customers.filter((row) =>
-      [row.barcodeId, row.fullName, row.phone, row.platform, row.model, row.imei, row.tagCurp, row.createdByName]
+    return customers.filter((row) => {
+      if (place !== 'todas' && row.branchId !== place) return false;
+      if (!needle) return true;
+      return [row.barcodeId, row.fullName, row.phone, row.platform, row.model, row.imei, row.tagCurp, row.branchName, row.createdByName]
         .join(' ')
         .toLowerCase()
-        .includes(needle)
-    );
-  }, [customers, query]);
+        .includes(needle);
+    });
+  }, [customers, query, place]);
 
   const exportRows = () => {
     downloadXlsx(`registro-fidelidad-${todayCashDateKey()}.xlsx`, [
       {
         name: 'Registro',
         rows: [
-          ['Código', 'Nombre', 'Número', 'Plataforma', 'Modelo', 'IMEI', 'TAG/CURP', 'Abono', 'Semanas', 'Racha', 'Abonos', 'Atrasadas', 'Alta', 'Fecha'],
+          ['Código', 'Nombre', 'Número', 'Plataforma', 'Modelo', 'IMEI', 'TAG/CURP', 'Abono', 'Semanas', 'Racha', 'Abonos', 'Atrasadas', 'Sucursal', 'Fecha'],
           ...rows.map((row) => [
             row.barcodeId,
             row.fullName,
@@ -563,7 +565,7 @@ function RegistroPanel({
             row.currentStreak,
             row.paidInstallments,
             delayedWeeks({ createdAt: row.createdAt, lastPaymentAt: row.lastPaymentAt, cycleDays: settings.cycleDays, status: row.status }),
-            row.createdByName,
+            row.branchName,
             safeDateIsoKey(row.createdAt)
           ])
         ]
@@ -580,6 +582,22 @@ function RegistroPanel({
           placeholder="Buscar código, nombre, IMEI…"
           className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm"
         />
+        <div className="flex gap-1">
+          {([
+            ['todas', 'Todas'],
+            ['b-matriz', 'Matriz'],
+            ['b-huatabampo', 'Huatabampo']
+          ] as const).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setPlace(id)}
+              className={`rounded-lg px-3 py-2 text-xs ${place === id ? 'bg-slate-900 text-white' : 'border border-slate-300'}`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
         <button type="button" onClick={exportRows} className="rounded-lg border border-slate-300 px-3 py-2 text-xs">
           Excel
         </button>
@@ -604,11 +622,13 @@ function RegistroPanel({
                   if (parsed.rows.length === 0) {
                     throw new Error(parsed.skipped[0] || 'No encontré clientes en ese Excel.');
                   }
-                  return importLoyaltyCustomers(parsed.rows, new Set(customers.map((row) => row.barcodeId))).then((result) => {
+                  return importLoyaltyCustomers(parsed.rows, customers).then((result) => {
                     const skipped = result.skipped + parsed.skipped.length;
-                    setImportMessage(
-                      `Se trajeron ${result.imported} clientes. ${skipped > 0 ? `${skipped} filas se omitieron porque ya estaban o no tenían código.` : 'Las tarjetas quedan listas para escanear.'}`
-                    );
+                    const parts = [`Se trajeron ${result.imported} clientes de Matriz y Huatabampo.`];
+                    if (result.reassigned > 0) parts.push(`${result.reassigned} ya estaban y quedaron en su sucursal.`);
+                    if (result.removed > 0) parts.push(`Se quitaron ${result.removed} de otras sucursales.`);
+                    if (skipped > 0) parts.push(`${skipped} filas se omitieron: otras sucursales, repetidas o sin código.`);
+                    setImportMessage(parts.join(' '));
                   });
                 })
                 .catch((err) => setImportMessage(err instanceof Error ? err.message : 'No se pudo leer el Excel.'))
@@ -618,7 +638,7 @@ function RegistroPanel({
         </label>
       </div>
       <p className="px-3 pb-2 text-[11px] text-slate-500">
-        En la app de fidelidad, Registro → Exportar Excel. Luego sube aquí ese archivo `registro-clientes`.
+        En la app de fidelidad, Registro → Exportar Excel. Luego sube aquí ese archivo `registro-clientes`. HUATABAMPO 2 entra a Matriz y HUATABAMPO a Huatabampo. Allende, Álamos y Mercado se omiten.
       </p>
       {importMessage && <p className="px-3 pb-2 text-xs text-slate-700">{importMessage}</p>}
       {rows.length === 0 ? (
@@ -628,7 +648,7 @@ function RegistroPanel({
           <table className="min-w-full text-xs">
             <thead className="bg-slate-50 text-slate-500">
               <tr>
-                {['Código', 'Nombre', 'Racha', 'Abonos', 'Atrasadas', 'Plataforma', 'Alta'].map((label) => (
+                {['Código', 'Nombre', 'Racha', 'Abonos', 'Atrasadas', 'Plataforma', 'Sucursal'].map((label) => (
                   <th key={label} className="px-3 py-2 text-left font-medium">
                     {label}
                   </th>
@@ -649,7 +669,7 @@ function RegistroPanel({
                     {delayedWeeks({ createdAt: row.createdAt, lastPaymentAt: row.lastPaymentAt, cycleDays: settings.cycleDays, status: row.status })}
                   </td>
                   <td className="px-3 py-2">{row.platform}</td>
-                  <td className="px-3 py-2">{row.createdByName}</td>
+                  <td className="px-3 py-2">{row.branchName}</td>
                 </tr>
               ))}
             </tbody>

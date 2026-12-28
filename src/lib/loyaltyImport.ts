@@ -77,6 +77,32 @@ function statusOf(raw: string): LoyaltyCustomer['status'] {
   return 'activo';
 }
 
+function altaKey(raw: string): string {
+  return raw
+    .trim()
+    .toUpperCase()
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '')
+    .replace(/\s+/g, ' ');
+}
+
+/** HUATABAMPO 2 es Matriz. HUATABAMPO es Huatabampo. El resto viene de otras sucursales. */
+export function loyaltyPlaceFromAlta(raw: string): { branchId: string; branchName: string } | null {
+  const key = altaKey(raw);
+  if (key === 'HUATABAMPO 2' || key === 'HUATABAMPO2' || key === 'MATRIZ' || key === 'B-MATRIZ') {
+    return { branchId: 'b-matriz', branchName: 'Matriz' };
+  }
+  if (key === 'HUATABAMPO' || key === 'HUATABAMPO 1' || key === 'HPO' || key === 'B-HUATABAMPO') {
+    return { branchId: 'b-huatabampo', branchName: 'Huatabampo' };
+  }
+  return null;
+}
+
+export function isOtherBranchLoyaltyAlta(raw: string): boolean {
+  const key = altaKey(raw);
+  return key === 'ALLENDE' || key === 'ALAMOS' || key === 'MERCADO' || key === 'MERCADO 2' || key === 'MERCADO2';
+}
+
 /** Lee el Excel de Registro de la app de fidelidad, o el Excel que exporta este módulo. */
 export function loyaltyCustomersFromSheet(table: string[][]): { rows: LoyaltyImportRow[]; skipped: string[] } {
   if (table.length < 2) return { rows: [], skipped: ['El archivo no trae clientes.'] };
@@ -113,6 +139,12 @@ export function loyaltyCustomersFromSheet(table: string[][]): { rows: LoyaltyImp
       skipped.push(cell(line, codeAt) || fullName || 'Fila sin código');
       continue;
     }
+    const alta = createdByAt >= 0 ? cell(line, createdByAt) : '';
+    const place = loyaltyPlaceFromAlta(alta);
+    if (!place) {
+      skipped.push(`${barcodeId} · ${alta || 'sin usuario'} es de otra sucursal`);
+      continue;
+    }
     if (seen.has(barcodeId)) {
       skipped.push(`${barcodeId} repetido`);
       continue;
@@ -139,9 +171,9 @@ export function loyaltyCustomersFromSheet(table: string[][]): { rows: LoyaltyImp
         currentStreak: streakAt >= 0 ? Math.max(0, Math.round(Number(cell(line, streakAt)) || 0)) : 0,
         paidInstallments: paidAt >= 0 ? Math.max(0, Math.round(Number(cell(line, paidAt)) || 0)) : 0,
         status: statusAt >= 0 ? statusOf(cell(line, statusAt)) : 'activo',
-        branchId: 'all',
-        branchName: 'Importado',
-        createdByName: createdByAt >= 0 ? cell(line, createdByAt) || 'Sin dato' : 'Sin dato',
+        branchId: place.branchId,
+        branchName: place.branchName,
+        createdByName: place.branchName,
         createdAt: created,
         updatedAt: lastPaymentAt || created,
         lastPaymentAt,
