@@ -73,7 +73,7 @@ function platformOf(raw: string): LoyaltyPlatform {
 
 function statusOf(raw: string): LoyaltyCustomer['status'] {
   const value = raw.trim().toLowerCase();
-  if (value.includes('complet') || value.includes('mora') || value === 'defaulted') return 'cerrado';
+  if (value.includes('complet') || value.includes('mora') || value === 'defaulted' || value === 'cerrado') return 'cerrado';
   return 'activo';
 }
 
@@ -125,7 +125,7 @@ export function loyaltyCustomersFromSheet(table: string[][]): { rows: LoyaltyImp
   if (codeAt < 0 || nameAt < 0) {
     return { rows: [], skipped: ['El Excel no trae las columnas Código y Nombre.'] };
   }
-  const phoneAt = headerIndex(header, ['Número', 'Numero']);
+  const phoneAt = headerIndex(header, ['Número', 'Numero', 'WhatsApp']);
   const platformAt = headerIndex(header, ['Plataforma']);
   const modelAt = headerIndex(header, ['Modelo']);
   const imeiAt = headerIndex(header, ['IMEI']);
@@ -135,6 +135,8 @@ export function loyaltyCustomersFromSheet(table: string[][]): { rows: LoyaltyImp
   const streakAt = headerIndex(header, ['Racha']);
   const paidAt = headerIndex(header, ['Abonos totales', 'Abonos']);
   const createdByAt = headerIndex(header, ['Usuario de alta', 'Alta']);
+  const branchAt = headerIndex(header, ['Sucursal']);
+  const addressAt = headerIndex(header, ['Dirección', 'Direccion']);
   if (createdByAt < 0) {
     return { rows: [], skipped: ['El Excel no trae la columna Usuario de alta.'] };
   }
@@ -156,7 +158,7 @@ export function loyaltyCustomersFromSheet(table: string[][]): { rows: LoyaltyImp
       continue;
     }
     const alta = createdByAt >= 0 ? cell(line, createdByAt) : '';
-    const place = loyaltyPlaceFromAlta(alta);
+    const place = (branchAt >= 0 ? loyaltyPlaceFromAlta(cell(line, branchAt)) : null) || loyaltyPlaceFromAlta(alta);
     if (!place) {
       skipped.push(`${barcodeId} · ${alta || 'sin usuario'} es de otra sucursal`);
       continue;
@@ -189,7 +191,8 @@ export function loyaltyCustomersFromSheet(table: string[][]): { rows: LoyaltyImp
         status: statusAt >= 0 ? statusOf(cell(line, statusAt)) : 'activo',
         branchId: place.branchId,
         branchName: place.branchName,
-        createdByName: place.branchName,
+        createdByName: branchAt >= 0 && alta && alta !== 'Sin dato' ? alta : place.branchName,
+        ...(addressAt >= 0 && cell(line, addressAt) ? { address: cell(line, addressAt) } : {}),
         createdAt: created,
         updatedAt: lastPaymentAt || created,
         lastPaymentAt,

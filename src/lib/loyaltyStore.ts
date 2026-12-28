@@ -4,13 +4,15 @@ import {
   getDoc,
   getDocs,
   onSnapshot,
+  query,
   runTransaction,
   setDoc,
+  where,
   writeBatch
 } from 'firebase/firestore';
 import { db, cleanForFirestore } from './firebase';
 import { newUniqueId } from './ids';
-import { parseLoyaltyBarcode } from './loyaltyBarcode';
+import { formatLoyaltyBarcode, parseLoyaltyBarcode } from './loyaltyBarcode';
 import { loyaltyFromSale, type SaleCardInput } from './loyaltySaleCard';
 import {
   applyLoyaltyAttendance,
@@ -340,4 +342,65 @@ export async function saveLoyaltyRewardPhoto(rewardId: string, photoDataUrl: str
     }),
     { merge: true }
   );
+}
+
+function paymentsFrom(snapshot: { forEach: (fn: (item: { id: string; data: () => unknown }) => void) => void }): LoyaltyPayment[] {
+  const rows: LoyaltyPayment[] = [];
+  snapshot.forEach((item) => rows.push({ ...(item.data() as LoyaltyPayment), id: item.id }));
+  return rows.sort((a, b) => (b.paymentDate || '').localeCompare(a.paymentDate || ''));
+}
+
+export async function fetchLoyaltyPayments(barcodeId: string): Promise<LoyaltyPayment[]> {
+  return paymentsFrom(await getDocs(query(collection(db, LOYALTY_PAYMENTS), where('barcodeId', '==', barcodeId))));
+}
+
+export function subscribeLoyaltyPaymentsSince(
+  sinceIso: string,
+  onUpdate: (rows: LoyaltyPayment[]) => void,
+  onError?: (err: unknown) => void
+) {
+  return onSnapshot(
+    query(collection(db, LOYALTY_PAYMENTS), where('paymentDate', '>=', sinceIso)),
+    (snapshot) => onUpdate(paymentsFrom(snapshot)),
+    (err) => onError?.(err)
+  );
+}
+
+export async function markLoyaltyRewardDelivered(rewardId: string): Promise<void> {
+  await setDoc(doc(db, LOYALTY_REWARDS, rewardId), { status: 'entregado', deliveredAt: new Date().toISOString() }, { merge: true });
+}
+
+export async function deleteLoyaltyCustomer(customer: LoyaltyCustomer): Promise<void> {
+  const [payments, rewards] = await Promise.all([
+    getDocs(query(collection(db, LOYALTY_PAYMENTS), where('barcodeId', '==', customer.barcodeId))),
+    getDocs(query(collection(db, LOYALTY_REWARDS), where('barcodeId', '==', customer.barcodeId)))
+  ]);
+  const refs = [...payments.docs, ...rewards.docs].map((item) => item.ref);
+  refs.push(doc(db, LOYALTY_CUSTOMERS, customer.id || customer.barcodeId));
+  for (let offset = 0; offset < refs.length; offset += 400) {
+    const batch = writeBatch(db);
+    for (const ref of refs.slice(offset, offset + 400)) batch.delete(ref);
+    await batch.commit();
+  }
+}
+
+/** Aparta el siguiente código libre para un alta sin tarjeta impresa. */
+export async function generateLoyaltyBarcode(customers: LoyaltyCustomer[]): Promise<string> {
+  const ref = doc(db, LOYALTY_SETTINGS, 'default');
+  return runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    const settings = snap.exists() ? normalizeLoyaltySettings(snap.data() as LoyaltySettings) : defaultLoyaltySettings();
+    const next = nextCardSequenceAfterImport(
+      customers.map((row) => row.barcodeId),
+      settings.nextCardSequence
+    );
+    tx.set(
+      ref,
+      snap.exists()
+        ? { nextCardSequence: next + 1, updatedAt: new Date().toISOString() }
+        : cleanForFirestore({ ...settings, nextCardSequence: next + 1, updatedAt: new Date().toISOString() }),
+      { merge: true }
+    );
+    return formatLoyaltyBarcode(next);
+  });
 }

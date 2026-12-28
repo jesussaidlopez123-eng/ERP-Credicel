@@ -1,16 +1,18 @@
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import type { Branch, Operator } from '../types';
 import { normalizeRole } from '../lib/roles';
 import { parseLoyaltyBarcode } from '../lib/loyaltyBarcode';
-import LoyaltyCameraCapture from './LoyaltyCameraCapture';
+import LoyaltyBarcodeScanner from './LoyaltyBarcodeScanner';
 import PayJoyPanel from './PayJoyPanel';
 import LoyaltyCardStudio from './LoyaltyCardStudio';
+import LoyaltyRegistroPanel from './LoyaltyRegistroPanel';
+import { LoyaltyDashboardPanel, LoyaltyRewardsTable } from './LoyaltyAdminPanels';
+import { CustomerCardDialog, LoyaltyDialog, loyaltyDay, pesos, PhotoViewer, RewardPhotoPicker, StreakPips } from './LoyaltyUi';
 import {
   defaultLoyaltySettings,
-  delayedWeeks,
   evaluatePunctuality,
   nextGiftThreshold,
+  paidToday,
   punctualityLabel,
   type LoyaltyCustomer,
   type LoyaltyGiftTier,
@@ -18,12 +20,11 @@ import {
   type LoyaltyReward,
   type LoyaltySettings
 } from '../lib/loyaltyRules';
-import { loyaltyCustomersFromSheet, loyaltyPlaceFromAlta } from '../lib/loyaltyImport';
 import {
   assignLoyaltyCardCode,
   createLoyaltyCustomer,
-  fetchLoyaltyCustomers,
-  importLoyaltyCustomers,
+  generateLoyaltyBarcode,
+  markLoyaltyRewardDelivered,
   registerLoyaltyAttendance,
   saveLoyaltyRewardPhoto,
   saveLoyaltySettings,
@@ -31,19 +32,13 @@ import {
   subscribeLoyaltyRewards,
   subscribeLoyaltySettings
 } from '../lib/loyaltyStore';
-import { parseSpreadsheetTable } from '../lib/xlsxRead';
-import { downloadXlsx } from '../lib/xlsxMinimal';
-import { safeDateIsoKey, todayCashDateKey } from '../lib/dateUtils';
 
-type Tab = 'recepcion' | 'alta' | 'evidencias' | 'registro' | 'regalos' | 'tarjetas' | 'payjoy';
+type Tab = 'panel' | 'recepcion' | 'alta' | 'evidencias' | 'registro' | 'regalos' | 'tarjetas' | 'payjoy';
 
 type Props = {
   currentBranch: Branch;
   currentOperator: Operator;
 };
-
-const pesos = (value: number) =>
-  new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' }).format(value || 0);
 
 export default function FidelityModule({ currentBranch, currentOperator }: Props) {
   const isAdmin = normalizeRole(currentOperator.role) === 'admin';
@@ -72,10 +67,18 @@ export default function FidelityModule({ currentBranch, currentOperator }: Props
     };
   }, []);
 
+  const pendingPhotos = rewards.filter(
+    (row) =>
+      row.status === 'pendiente' &&
+      !row.photoDataUrl &&
+      (currentBranch.id === 'all' || !row.branchId || row.branchId === 'all' || row.branchId === currentBranch.id)
+  ).length;
+
   const tabs: { id: Tab; label: string; admin?: boolean }[] = [
+    { id: 'panel', label: 'Panel', admin: true },
     { id: 'recepcion', label: 'Recepción de abono' },
     { id: 'alta', label: 'Alta' },
-    { id: 'evidencias', label: 'Evidencias' },
+    { id: 'evidencias', label: pendingPhotos ? `Evidencias (${pendingPhotos})` : 'Evidencias' },
     { id: 'registro', label: 'Registro', admin: true },
     { id: 'payjoy', label: 'PayJoy', admin: true },
     { id: 'regalos', label: 'Regalos', admin: true },
@@ -110,11 +113,10 @@ export default function FidelityModule({ currentBranch, currentOperator }: Props
             ))}
         </div>
         {loadError && <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">{loadError}</p>}
-        {visibleTab === 'registro' && (
-          <p className="text-xs text-slate-600">{customers.length} clientes en el registro</p>
-        )}
         {!settings ? (
           <p className="text-sm text-slate-500">Cargando fidelidad…</p>
+        ) : visibleTab === 'panel' ? (
+          <LoyaltyDashboardPanel customers={customers} rewards={rewards} settings={settings} />
         ) : visibleTab === 'recepcion' ? (
           <ReceptionPanel
             customers={customers}
@@ -128,11 +130,21 @@ export default function FidelityModule({ currentBranch, currentOperator }: Props
         ) : visibleTab === 'evidencias' ? (
           <EvidencePanel rewards={rewards} customers={customers} branch={currentBranch} />
         ) : visibleTab === 'registro' ? (
-          <RegistroPanel customers={customers} rewards={rewards} settings={settings} loadError={loadError} onCustomers={setCustomers} />
+          <LoyaltyRegistroPanel
+            customers={customers}
+            rewards={rewards}
+            settings={settings}
+            operator={currentOperator}
+            loadError={loadError}
+            onCustomers={setCustomers}
+          />
         ) : visibleTab === 'payjoy' ? (
           <PayJoyPanel customers={customers} />
         ) : visibleTab === 'regalos' ? (
-          <GiftsPanel settings={settings} />
+          <div className="space-y-3">
+            <GiftsPanel settings={settings} />
+            <LoyaltyRewardsTable rewards={rewards} />
+          </div>
         ) : (
           <LoyaltyCardStudio customers={customers} nextCardSequence={settings.nextCardSequence} operatorName={currentOperator.name} />
         )}
@@ -159,18 +171,36 @@ function ReceptionPanel({
   const [customer, setCustomer] = useState<LoyaltyCustomer | null>(null);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
-  const [lateAsk, setLateAsk] = useState(false);
-  const [dupAsk, setDupAsk] = useState(false);
+  const [step, setStep] = useState<'idle' | 'confirm' | 'late' | 'dup'>('idle');
   const [won, setWon] = useState<LoyaltyReward | null>(null);
+  const lateRef = useRef<'KEEP' | 'RESET'>('KEEP');
 
   useEffect(() => {
-    inputRef.current?.focus();
+    if (!won) inputRef.current?.focus();
+  }, [customer, won]);
+
+  const close = () => {
+    setCustomer(null);
+    setStep('idle');
+    setDraft('');
+    setMessage('');
+  };
+
+  useEffect(() => {
+    if (!customer || won) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') close();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
   }, [customer, won]);
 
   const live = customer ? customers.find((row) => row.barcodeId === customer.barcodeId) || customer : null;
   const punctuality = live ? evaluatePunctuality(new Date(), settings, live.lastPaymentAt || null) : null;
+  const target = live ? nextGiftThreshold(live.currentStreak, settings) : null;
 
   const lookup = (raw: string) => {
+    setStep('idle');
     const parsed = parseLoyaltyBarcode(raw);
     if (parsed.ok === false) {
       setCustomer(null);
@@ -185,12 +215,11 @@ function ReceptionPanel({
     }
     setCustomer(found);
     setMessage('');
-    setLateAsk(false);
-    setDupAsk(false);
   };
 
   const mark = async (opts?: { lateDecision?: 'KEEP' | 'RESET'; allowDuplicateToday?: boolean }) => {
     if (!live || busy) return;
+    if (opts?.lateDecision) lateRef.current = opts.lateDecision;
     setBusy(true);
     try {
       const result = await registerLoyaltyAttendance({
@@ -203,14 +232,12 @@ function ReceptionPanel({
       });
       if (result.ok === false) {
         setMessage(result.error);
-        setLateAsk(Boolean(result.needsLateDecision));
-        setDupAsk(Boolean(result.needsDuplicateConfirm));
+        setStep(result.needsLateDecision ? 'late' : result.needsDuplicateConfirm ? 'dup' : 'idle');
         return;
       }
       setCustomer(result.customer);
       setMessage(result.notes);
-      setLateAsk(false);
-      setDupAsk(false);
+      setStep('idle');
       setDraft('');
       if (result.reward) setWon(result.reward);
     } catch (err) {
@@ -220,6 +247,20 @@ function ReceptionPanel({
     }
   };
 
+  const details: [string, string][] = live
+    ? [
+        ['Código', live.barcodeId],
+        ['WhatsApp', live.whatsapp || live.phone],
+        ['Plataforma', live.platform],
+        ['Modelo', live.model],
+        ['IMEI', live.imei],
+        ['TAG/CURP', live.tagCurp],
+        ['Monto de abono', pesos(live.installmentAmount)],
+        ['Número de abono', `${live.paidInstallments || 0}${live.totalWeeks ? ` de ${live.totalWeeks}` : ''}`],
+        ['Último abono', live.lastPaymentAt ? `${loyaltyDay(live.lastPaymentAt)} · ${live.lastPaymentBy || 'Sin dato'}` : 'Sin abonos registrados']
+      ]
+    : [];
+
   return (
     <section className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3">
       <form
@@ -227,43 +268,62 @@ function ReceptionPanel({
           event.preventDefault();
           lookup(draft);
         }}
+        className="space-y-2"
       >
         <label className="block text-xs font-medium text-slate-500">Escanea la tarjeta</label>
-        <input
-          ref={inputRef}
-          value={draft}
-          onChange={(event) => setDraft(event.target.value)}
-          className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-3 text-lg font-mono"
-          placeholder="CRD-000123"
-          autoComplete="off"
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <input
+            ref={inputRef}
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+            className="min-w-0 flex-1 rounded-xl border border-slate-300 px-3 py-3 text-lg font-mono"
+            placeholder="CRD-000123"
+            autoComplete="off"
+          />
+          <button type="submit" className="rounded-xl bg-slate-900 px-4 py-2 text-sm text-white">
+            Buscar
+          </button>
+        </div>
+        <LoyaltyBarcodeScanner
+          onScan={(code) => {
+            setDraft(code);
+            lookup(code);
+          }}
         />
       </form>
       {message && <p className="text-sm text-slate-700">{message}</p>}
       {live && punctuality && (
-        <div className="rounded-xl border border-slate-200 p-3 space-y-2">
+        <div className="rounded-xl border border-slate-200 p-3 space-y-3">
           <div className="flex items-start justify-between gap-3">
-            <div>
-              <p className="text-base font-semibold">{live.fullName}</p>
-              <p className="text-xs text-slate-500 font-mono">{live.barcodeId}</p>
-            </div>
-            <p className="text-2xl font-semibold tabular-nums">{live.currentStreak}</p>
+            <p className="text-base font-semibold">{live.fullName}</p>
+            <button type="button" onClick={close} className="rounded-lg border border-slate-300 px-2.5 py-1 text-xs">
+              Cancelar
+            </button>
           </div>
-          <p className="text-xs text-slate-600">
-            {live.phone} · {live.platform} · {live.model} · IMEI {live.imei}
-          </p>
-          <p className="text-xs text-slate-600">
-            Abono {pesos(live.installmentAmount)} · {live.paidInstallments} abonos · siguiente regalo en{' '}
-            {nextGiftThreshold(live.currentStreak, settings) ?? '—'}
-          </p>
+          <div className="space-y-1.5">
+            <p className="text-xs font-medium text-slate-600">
+              Racha actual: {live.currentStreak || 0}
+              {target ? `/${target}` : ''}
+            </p>
+            <StreakPips streak={live.currentStreak || 0} settings={settings} />
+          </div>
+          <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+            {details.map(([label, value]) => (
+              <div key={label} className="rounded-lg bg-slate-50 px-2.5 py-1.5">
+                <dt className="text-[10px] text-slate-500">{label}</dt>
+                <dd className="break-words text-xs font-medium">{value || '—'}</dd>
+              </div>
+            ))}
+          </dl>
           <p className={`text-xs font-medium ${punctuality.isOnTime ? 'text-emerald-700' : 'text-amber-800'}`}>
             {punctualityLabel(punctuality)}
           </p>
-          {live.lastPaymentAt && (
-            <p className="text-xs text-slate-500">
-              Último abono {safeDateIsoKey(live.lastPaymentAt)} · {live.lastPaymentBy || 'Sin dato'}
-            </p>
+          {paidToday(live.lastPaymentAt) && step !== 'dup' && (
+            <p className="rounded-lg bg-amber-50 px-2.5 py-1.5 text-xs text-amber-900">Ya se registró un abono hoy para este cliente.</p>
           )}
-          {lateAsk ? (
+          {live.status !== 'activo' ? (
+            <p className="text-xs text-slate-600">Este crédito ya no está activo.</p>
+          ) : step === 'late' ? (
             <div className="flex flex-wrap gap-2">
               <button type="button" disabled={busy} onClick={() => mark({ lateDecision: 'KEEP' })} className="rounded-lg bg-slate-900 px-3 py-2 text-xs text-white">
                 Conservar racha
@@ -272,20 +332,31 @@ function ReceptionPanel({
                 Reiniciar racha
               </button>
             </div>
-          ) : dupAsk ? (
-            <button type="button" disabled={busy} onClick={() => mark({ allowDuplicateToday: true, lateDecision: punctuality.isOnTime ? undefined : 'KEEP' })} className="rounded-lg bg-amber-700 px-3 py-2 text-xs text-white">
+          ) : step === 'dup' ? (
+            <button type="button" disabled={busy} onClick={() => mark({ allowDuplicateToday: true, lateDecision: punctuality.isOnTime ? undefined : lateRef.current })} className="rounded-lg bg-amber-700 px-3 py-2 text-xs text-white">
               Sí, registrar otro abono
             </button>
+          ) : step === 'confirm' ? (
+            <div className="flex flex-wrap items-center gap-2 rounded-lg bg-slate-50 p-2">
+              <span className="text-sm">¿Confirmar abono de {live.fullName}?</span>
+              <button type="button" disabled={busy} onClick={() => void mark()} className="rounded-lg bg-slate-900 px-3 py-2 text-xs text-white disabled:opacity-50">
+                {busy ? 'Guardando…' : 'Sí, confirmar abono'}
+              </button>
+              <button type="button" disabled={busy} onClick={() => setStep('idle')} className="rounded-lg border border-slate-300 px-3 py-2 text-xs">
+                No
+              </button>
+            </div>
           ) : (
             <button
               type="button"
               disabled={busy}
               onClick={() => {
-                if (window.confirm(`¿Confirmar abono de ${live.fullName}?`)) void mark();
+                setMessage('');
+                setStep('confirm');
               }}
               className="rounded-lg bg-slate-900 px-4 py-2 text-sm text-white disabled:opacity-50"
             >
-              {busy ? 'Guardando…' : 'Marcar abono'}
+              Marcar abono
             </button>
           )}
         </div>
@@ -293,42 +364,50 @@ function ReceptionPanel({
       {won && (
         <WinPhoto
           reward={rewards.find((row) => row.id === won.id) || won}
-          onClose={() => setWon(null)}
+          onClose={(note) => {
+            setWon(null);
+            if (note) setMessage(note);
+          }}
         />
       )}
     </section>
   );
 }
 
-function WinPhoto({ reward, onClose }: { reward: LoyaltyReward; onClose: () => void }) {
+function WinPhoto({ reward, onClose }: { reward: LoyaltyReward; onClose: (note?: string) => void }) {
   const [error, setError] = useState('');
-  const [saving, setSaving] = useState(false);
-  const upload = async (photo: string) => {
-    setSaving(true);
-    setError('');
+  const later = () => onClose('La foto quedó pendiente en Evidencias.');
+  const deliverWithoutPhoto = async () => {
     try {
-      await saveLoyaltyRewardPhoto(reward.id, photo);
-      onClose();
+      await markLoyaltyRewardDelivered(reward.id);
+      onClose('Premio marcado como entregado.');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudo subir la foto.');
-      setSaving(false);
+      setError(err instanceof Error ? err.message : 'No se pudo marcar el premio.');
     }
   };
   return (
-    <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 space-y-2">
-      <p className="text-sm font-semibold text-emerald-950">El cliente ganó</p>
-      <p className="text-lg font-semibold">{reward.customerName}</p>
-      <p className="text-sm">{reward.rewardName}</p>
-      {saving ? (
-        <p className="text-xs text-slate-600">Guardando la foto…</p>
-      ) : (
-        <LoyaltyCameraCapture label="Foto del premio" onPhoto={(photo) => void upload(photo)} onError={setError} />
-      )}
-      <button type="button" onClick={onClose} className="ml-2 text-xs underline">
-        Subir después
-      </button>
+    <LoyaltyDialog title="¡El cliente ganó!" onClose={later}>
+      <div className="rounded-xl bg-emerald-50 p-4 text-center">
+        <p className="text-xl font-semibold text-emerald-950">{reward.customerName}</p>
+        <p className="mt-1 text-lg text-emerald-800">{reward.rewardName}</p>
+      </div>
+      <RewardPhotoPicker
+        label="Foto del premio"
+        onSave={async (photo) => {
+          await saveLoyaltyRewardPhoto(reward.id, photo);
+          onClose('Foto guardada en la ficha del cliente.');
+        }}
+      />
       {error && <p className="text-xs text-rose-700">{error}</p>}
-    </div>
+      <div className="flex flex-wrap justify-between gap-2 border-t border-slate-100 pt-3">
+        <button type="button" onClick={later} className="rounded-lg border border-slate-300 px-3 py-2 text-xs">
+          Subir después
+        </button>
+        <button type="button" onClick={() => void deliverWithoutPhoto()} className="text-xs text-slate-500 underline">
+          Marcar premio como entregado (sin foto)
+        </button>
+      </div>
+    </LoyaltyDialog>
   );
 }
 
@@ -358,6 +437,8 @@ function AltaPanel({
   });
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
+  const [created, setCreated] = useState<LoyaltyCustomer | null>(null);
+  const [cardView, setCardView] = useState<LoyaltyCustomer | null>(null);
   const selected = pending.find((row) => row.id === selectedId) || null;
 
   const assign = async (event: FormEvent) => {
@@ -370,6 +451,7 @@ function AltaPanel({
     try {
       const assigned = await assignLoyaltyCardCode(selected.id, barcode);
       setMessage(`Tarjeta ${assigned.barcodeId} ligada a ${assigned.fullName}.`);
+      setCreated(assigned);
       setSelectedId('');
       setBarcode('');
     } catch (err) {
@@ -381,7 +463,23 @@ function AltaPanel({
 
   const scan = (event: FormEvent) => {
     event.preventDefault();
-    const parsed = parseLoyaltyBarcode(barcode);
+    accept(barcode);
+  };
+
+  const generate = async () => {
+    setBusy(true);
+    try {
+      accept(await generateLoyaltyBarcode(customers));
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : 'No se pudo generar el código.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const accept = (raw: string) => {
+    setCreated(null);
+    const parsed = parseLoyaltyBarcode(raw);
     if (parsed.ok === false) {
       setMessage(parsed.error);
       return;
@@ -413,7 +511,7 @@ function AltaPanel({
     setBusy(true);
     try {
       const now = new Date().toISOString();
-      await createLoyaltyCustomer({
+      const customer: LoyaltyCustomer = {
         id: barcode,
         barcodeId: barcode,
         fullName: form.fullName.trim(),
@@ -433,7 +531,9 @@ function AltaPanel({
         createdByName: operator.name,
         createdAt: now,
         updatedAt: now
-      });
+      };
+      await createLoyaltyCustomer(customer);
+      setCreated(customer);
       setMessage(`Cliente dado de alta: ${barcode}`);
       setReady(false);
       setBarcode('');
@@ -493,9 +593,12 @@ function AltaPanel({
               placeholder="CRD-000123"
               autoFocus
             />
-            <button type="submit" disabled={busy} className="rounded-lg bg-slate-900 px-3 py-2 text-xs text-white">
-              {busy ? 'Guardando…' : 'Asignar código'}
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <button type="submit" disabled={busy} className="rounded-lg bg-slate-900 px-3 py-2 text-xs text-white">
+                {busy ? 'Guardando…' : 'Asignar código'}
+              </button>
+              <LoyaltyBarcodeScanner onScan={setBarcode} />
+            </div>
           </form>
         )}
       </div>
@@ -512,9 +615,15 @@ function AltaPanel({
             placeholder="CRD-000123"
             autoFocus
           />
-          <button type="submit" className="rounded-lg bg-slate-900 px-3 py-2 text-xs text-white">
-            Continuar
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="submit" className="rounded-lg bg-slate-900 px-3 py-2 text-xs text-white">
+              Continuar
+            </button>
+            <LoyaltyBarcodeScanner onScan={accept} />
+            <button type="button" disabled={busy} onClick={() => void generate()} className="text-xs text-slate-500 underline">
+              Generar código automático
+            </button>
+          </div>
         </form>
       ) : manual && ready ? (
         <form onSubmit={save} className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -548,6 +657,12 @@ function AltaPanel({
         </form>
       ) : null}
       {message && <p className="text-sm text-slate-700">{message}</p>}
+      {created && (
+        <button type="button" onClick={() => setCardView(created)} className="rounded-lg border border-slate-300 px-3 py-2 text-xs">
+          Imprimir tarjeta de {created.fullName}
+        </button>
+      )}
+      {cardView && <CustomerCardDialog customer={cardView} onClose={() => setCardView(null)} />}
     </section>
   );
 }
@@ -575,9 +690,7 @@ function EvidencePanel({
   branch: Branch;
 }) {
   const [query, setQuery] = useState('');
-  const [error, setError] = useState('');
   const [message, setMessage] = useState('');
-  const [savingId, setSavingId] = useState('');
   const [replacingId, setReplacingId] = useState('');
   const [viewing, setViewing] = useState<LoyaltyReward | null>(null);
 
@@ -602,18 +715,10 @@ function EvidencePanel({
     .sort((a, b) => (b.photoUploadedAt || b.unlockedAt || '').localeCompare(a.photoUploadedAt || a.unlockedAt || ''));
 
   const upload = async (reward: LoyaltyReward, photo: string) => {
-    setSavingId(reward.id);
-    setError('');
     setMessage('');
-    try {
-      await saveLoyaltyRewardPhoto(reward.id, photo);
-      setReplacingId('');
-      setMessage(`Evidencia guardada: ${reward.customerName} · ${reward.rewardName}.`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudo subir la foto.');
-    } finally {
-      setSavingId('');
-    }
+    await saveLoyaltyRewardPhoto(reward.id, photo);
+    setReplacingId('');
+    setMessage(`Evidencia guardada: ${reward.customerName} · ${reward.rewardName}.`);
   };
 
   return (
@@ -631,7 +736,6 @@ function EvidencePanel({
           autoComplete="off"
         />
         {message && <p className="text-xs text-emerald-700">{message}</p>}
-        {error && <p className="text-xs text-rose-700">{error}</p>}
       </section>
 
       <h3 className="text-xs font-semibold text-slate-600">Pendientes de foto ({pending.length})</h3>
@@ -646,18 +750,10 @@ function EvidencePanel({
           <div key={reward.id} className="rounded-2xl border border-amber-200 bg-white p-4">
             <p className="text-sm font-semibold">{reward.customerName}</p>
             <p className="text-xs text-slate-500">
-              {reward.barcodeId} · {reward.rewardName} · {reward.branchName} · {reward.unlockedByName} · {safeDateIsoKey(reward.unlockedAt)}
+              {reward.barcodeId} · {reward.rewardName} · {reward.branchName} · {reward.unlockedByName} · {loyaltyDay(reward.unlockedAt)}
             </p>
             <div className="mt-3 rounded-xl border border-dashed border-slate-300 bg-slate-50 p-3">
-              {savingId === reward.id ? (
-                <p className="text-xs text-slate-600">Guardando la foto…</p>
-              ) : (
-                <LoyaltyCameraCapture
-                  label="Fotografía de la entrega"
-                  onPhoto={(photo) => void upload(reward, photo)}
-                  onError={setError}
-                />
-              )}
+              <RewardPhotoPicker label="Fotografía de la entrega" onSave={(photo) => upload(reward, photo)} />
             </div>
           </div>
         ))
@@ -680,17 +776,11 @@ function EvidencePanel({
               <div>
                 <p className="text-sm font-semibold">{reward.customerName}</p>
                 <p className="text-xs text-slate-500">
-                  {reward.barcodeId} · {reward.rewardName} · {safeDateIsoKey(reward.photoUploadedAt || reward.deliveredAt || reward.unlockedAt)}
+                  {reward.barcodeId} · {reward.rewardName} · {loyaltyDay(reward.photoUploadedAt || reward.deliveredAt || reward.unlockedAt)}
                 </p>
               </div>
-              {savingId === reward.id ? (
-                <p className="text-xs text-slate-600">Guardando la foto…</p>
-              ) : replacingId === reward.id ? (
-                <LoyaltyCameraCapture
-                  label="Nueva fotografía"
-                  onPhoto={(photo) => void upload(reward, photo)}
-                  onError={setError}
-                />
+              {replacingId === reward.id ? (
+                <RewardPhotoPicker label="Nueva fotografía" onSave={(photo) => upload(reward, photo)} />
               ) : (
                 <button type="button" onClick={() => setReplacingId(reward.id)} className="text-xs text-slate-500 underline">
                   Cambiar foto
@@ -709,222 +799,6 @@ function EvidencePanel({
         />
       )}
     </div>
-  );
-}
-
-function PhotoViewer({ src, title, onClose }: { src: string; title: string; onClose: () => void }) {
-  return createPortal(
-    <div className="fixed inset-0 z-[80] flex flex-col bg-slate-950/90 p-4" role="dialog" aria-label={title}>
-      <div className="flex items-center justify-between gap-3 pb-3 text-white">
-        <p className="text-sm font-semibold">{title}</p>
-        <button type="button" onClick={onClose} className="rounded-lg bg-white px-3 py-1.5 text-xs text-slate-900">
-          Cerrar
-        </button>
-      </div>
-      <img src={src} alt={title} className="min-h-0 flex-1 object-contain" />
-    </div>,
-    document.body
-  );
-}
-
-function RegistroPanel({
-  customers,
-  rewards,
-  settings,
-  loadError,
-  onCustomers
-}: {
-  customers: LoyaltyCustomer[];
-  rewards: LoyaltyReward[];
-  settings: LoyaltySettings;
-  loadError: string;
-  onCustomers: (rows: LoyaltyCustomer[]) => void;
-}) {
-  const [query, setQuery] = useState('');
-  const [place, setPlace] = useState<'todas' | 'b-matriz' | 'b-huatabampo'>('todas');
-  const [importMessage, setImportMessage] = useState('');
-  const [importing, setImporting] = useState(false);
-  const [ineView, setIneView] = useState<LoyaltyCustomer | null>(null);
-  const rows = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    return customers.filter((row) => {
-      const rowPlace = loyaltyPlaceFromAlta(row.branchId)?.branchId
-        || loyaltyPlaceFromAlta(row.branchName)?.branchId
-        || loyaltyPlaceFromAlta(row.createdByName)?.branchId
-        || row.branchId;
-      if (place !== 'todas' && rowPlace !== place) return false;
-      if (!needle) return true;
-      return [row.barcodeId, row.fullName, row.phone, row.whatsapp, row.address, row.platform, row.model, row.imei, row.tagCurp, row.branchName, row.createdByName]
-        .join(' ')
-        .toLowerCase()
-        .includes(needle);
-    });
-  }, [customers, query, place]);
-
-  const exportRows = () => {
-    downloadXlsx(`registro-fidelidad-${todayCashDateKey()}.xlsx`, [
-      {
-        name: 'Registro',
-        rows: [
-          ['Código', 'Nombre', 'WhatsApp', 'Dirección', 'CURP', 'Plataforma', 'Modelo', 'IMEI', 'Abono', 'Semanas', 'Racha', 'Abonos', 'Atrasadas', 'Sucursal', 'Fecha'],
-          ...rows.map((row) => [
-            row.barcodeId,
-            row.fullName,
-            row.whatsapp || row.phone,
-            row.address || '',
-            row.tagCurp,
-            row.platform,
-            row.model,
-            row.imei,
-            row.installmentAmount,
-            row.totalWeeks,
-            row.currentStreak,
-            row.paidInstallments,
-            delayedWeeks({ createdAt: row.createdAt, lastPaymentAt: row.lastPaymentAt, cycleDays: settings.cycleDays, status: row.status }),
-            row.branchName,
-            safeDateIsoKey(row.createdAt)
-          ])
-        ]
-      }
-    ]);
-  };
-
-  return (
-    <section className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
-      <div className="p-3 flex flex-col sm:flex-row gap-2">
-        <input
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder="Buscar código, nombre, IMEI…"
-          className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm"
-        />
-        <div className="flex gap-1">
-          {([
-            ['todas', 'Todas'],
-            ['b-matriz', 'Matriz'],
-            ['b-huatabampo', 'Huatabampo']
-          ] as const).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setPlace(id)}
-              className={`rounded-lg px-3 py-2 text-xs ${place === id ? 'bg-slate-900 text-white' : 'border border-slate-300'}`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-        <button type="button" onClick={exportRows} className="rounded-lg border border-slate-300 px-3 py-2 text-xs">
-          Excel
-        </button>
-        <label className="rounded-lg bg-slate-900 px-3 py-2 text-xs text-white cursor-pointer">
-          {importing ? 'Importando…' : 'Traer Excel de fidelidad'}
-          <input
-            type="file"
-            accept=".xlsx,.xlsm,.csv"
-            className="hidden"
-            disabled={importing}
-            onChange={(event) => {
-              const file = event.target.files?.[0];
-              event.target.value = '';
-              if (!file) return;
-              setImporting(true);
-              setImportMessage('');
-              void file
-                .arrayBuffer()
-                .then((buffer) => parseSpreadsheetTable(new Uint8Array(buffer), file.name))
-                .then((table) => {
-                  const parsed = loyaltyCustomersFromSheet(table);
-                  if (parsed.rows.length === 0) {
-                    throw new Error(parsed.skipped[0] || 'No encontré clientes en ese Excel.');
-                  }
-                  return importLoyaltyCustomers(parsed.rows, customers).then(async (result) => {
-                    const loaded = await fetchLoyaltyCustomers();
-                    onCustomers(loaded);
-                    const skipped = result.skipped + parsed.skipped.length;
-                    const parts = [`Se trajeron ${result.imported} clientes de Matriz y Huatabampo. En el registro hay ${loaded.length}.`];
-                    if (result.reassigned > 0) parts.push(`${result.reassigned} ya estaban y quedaron en su sucursal.`);
-                    if (result.removed > 0) parts.push(`Se quitaron ${result.removed} de otras sucursales.`);
-                    if (skipped > 0) parts.push(`${skipped} filas se omitieron: otras sucursales, repetidas o sin código.`);
-                    if (loaded.length === 0) parts.push('La nube no devolvió clientes. Revisa el aviso de arriba.');
-                    setImportMessage(parts.join(' '));
-                  });
-                })
-                .catch((err) => {
-                  const message = err instanceof Error ? err.message : 'No se pudo leer el Excel.';
-                  setImportMessage(
-                    /permission|insufficient/i.test(message)
-                      ? 'La nube rechazó el registro de fidelidad. Falta actualizar las reglas de loyaltyCustomers.'
-                      : message
-                  );
-                })
-                .finally(() => setImporting(false));
-            }}
-          />
-        </label>
-      </div>
-      <p className="px-3 pb-2 text-[11px] text-slate-500">
-        En la app de fidelidad, Registro → Exportar Excel. Luego sube aquí ese archivo `registro-clientes`. HUATABAMPO 2 entra a Matriz y HUATABAMPO a Huatabampo. Allende, Álamos y Mercado se omiten.
-      </p>
-      {importMessage && <p className="px-3 pb-2 text-xs text-slate-700">{importMessage}</p>}
-      {rows.length === 0 ? (
-        <p className="px-3 pb-4 text-sm text-slate-500">
-          {loadError
-            ? loadError
-            : customers.length === 0
-              ? 'Todavía no hay clientes. Desde hoy, cada venta a crédito agrega al cliente aquí con su tarjeta.'
-              : 'No hay clientes en esta vista.'}
-        </p>
-      ) : (
-        <div className="overflow-x-auto">
-          <table className="min-w-full text-xs">
-            <thead className="bg-slate-50 text-slate-500">
-              <tr>
-                {['Código', 'Nombre', 'WhatsApp', 'Dirección', 'CURP', 'INE', 'Plataforma', 'Modelo', 'IMEI', 'Abono', 'Semanas', 'Racha', 'Abonos', 'Atrasadas', 'Sucursal', 'Fecha'].map((label) => (
-                  <th key={label} className="px-3 py-2 text-left font-medium">
-                    {label}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row) => (
-                <tr key={row.id} className="border-t border-slate-100">
-                  <td className="px-3 py-2 font-mono">{row.cardPending || !row.barcodeId ? 'Sin código' : row.barcodeId}</td>
-                  <td className="px-3 py-2">{row.fullName}</td>
-                  <td className="px-3 py-2 font-mono">{row.whatsapp || row.phone || '—'}</td>
-                  <td className="px-3 py-2">{row.address || '—'}</td>
-                  <td className="px-3 py-2 font-mono">{row.tagCurp || '—'}</td>
-                  <td className="px-3 py-2">
-                    {row.inePhotoDataUrl ? (
-                      <button type="button" onClick={() => setIneView(row)} className="underline">
-                        Ver INE
-                      </button>
-                    ) : '—'}
-                  </td>
-                  <td className="px-3 py-2">{row.platform}</td>
-                  <td className="px-3 py-2">{row.model || '—'}</td>
-                  <td className="px-3 py-2 font-mono">{row.imei || '—'}</td>
-                  <td className="px-3 py-2 tabular-nums">{pesos(row.installmentAmount)}</td>
-                  <td className="px-3 py-2 tabular-nums">{row.totalWeeks || '—'}</td>
-                  <td className="px-3 py-2 tabular-nums">{row.currentStreak}</td>
-                  <td className="px-3 py-2 tabular-nums">{row.paidInstallments}</td>
-                  <td className="px-3 py-2 tabular-nums">
-                    {delayedWeeks({ createdAt: row.createdAt, lastPaymentAt: row.lastPaymentAt, cycleDays: settings.cycleDays, status: row.status })}
-                  </td>
-                  <td className="px-3 py-2">{loyaltyPlaceFromAlta(row.branchName)?.branchName || loyaltyPlaceFromAlta(row.createdByName)?.branchName || row.branchName}</td>
-                  <td className="px-3 py-2">{safeDateIsoKey(row.createdAt) || '—'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-      <p className="px-3 py-2 text-[11px] text-slate-400">{rewards.length} regalos registrados</p>
-      {ineView?.inePhotoDataUrl && (
-        <PhotoViewer src={ineView.inePhotoDataUrl} title={`INE de ${ineView.fullName}`} onClose={() => setIneView(null)} />
-      )}
-    </section>
   );
 }
 

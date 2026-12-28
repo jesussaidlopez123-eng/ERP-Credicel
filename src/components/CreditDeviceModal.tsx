@@ -27,6 +27,7 @@ import { saleCardReady, whatsappDigits } from '../lib/loyaltySaleCard';
 import { parseLoyaltyBarcode } from '../lib/loyaltyBarcode';
 import { loyaltyCardTaken } from '../lib/loyaltyStore';
 import LoyaltyCameraCapture from './LoyaltyCameraCapture';
+import LoyaltyBarcodeScanner from './LoyaltyBarcodeScanner';
 import { readInePhoto } from '../lib/ineOcr';
 
 interface CreditDeviceModalProps {
@@ -769,6 +770,14 @@ export default function CreditDeviceModal({
                   placeholder="Escanea CRD-000123"
                   autoComplete="off"
                 />
+                <div className="mt-2">
+                  <LoyaltyBarcodeScanner
+                    onScan={(code) => {
+                      setCardCode(code);
+                      setValidationError(null);
+                    }}
+                  />
+                </div>
               </div>
               <p className="text-[11px] text-slate-500">
                 Al cobrar el enganche queda dada de alta la tarjeta con este código.

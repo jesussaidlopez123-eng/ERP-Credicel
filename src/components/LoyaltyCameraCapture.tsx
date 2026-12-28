@@ -11,7 +11,7 @@ type Props = {
   detail?: boolean;
 };
 
-async function openRearCamera(): Promise<MediaStream> {
+export async function openRearCamera(): Promise<MediaStream> {
   if (!navigator.mediaDevices?.getUserMedia) {
     throw new Error('Esta tablet no permite abrir la cámara desde el sistema.');
   }
@@ -152,7 +152,7 @@ export default function LoyaltyCameraCapture({ label, photoDataUrl, onPhoto, onE
       {message && !open && <p className="text-[11px] text-rose-700">{message}</p>}
 
       {open && createPortal(
-        <div className="fixed inset-0 z-[80] bg-slate-950/90 flex flex-col">
+        <div data-loyalty-overlay className="fixed inset-0 z-[80] bg-slate-950/90 flex flex-col">
           <div className="flex items-center justify-between px-4 py-3 text-white">
             <p className="text-sm font-semibold">{label}</p>
             <button type="button" onClick={() => setOpen(false)} className="text-xs underline">
