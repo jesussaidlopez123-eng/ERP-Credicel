@@ -124,7 +124,7 @@ export default function FidelityModule({ currentBranch, currentOperator }: Props
         ) : visibleTab === 'alta' ? (
           <AltaPanel customers={customers} branch={currentBranch} operator={currentOperator} />
         ) : visibleTab === 'evidencias' ? (
-          <EvidencePanel rewards={rewards} />
+          <EvidencePanel rewards={rewards} branch={currentBranch} />
         ) : visibleTab === 'registro' ? (
           <RegistroPanel customers={customers} rewards={rewards} settings={settings} loadError={loadError} onCustomers={setCustomers} />
         ) : visibleTab === 'regalos' ? (
@@ -553,12 +553,14 @@ function Field({ label, value, onChange }: { label: string; value: string; onCha
   );
 }
 
-function EvidencePanel({ rewards }: { rewards: LoyaltyReward[] }) {
-  const today = todayCashDateKey();
-  const pending = rewards.filter((row) => safeDateIsoKey(row.unlockedAt) === today && !row.photoDataUrl);
+function EvidencePanel({ rewards, branch }: { rewards: LoyaltyReward[]; branch: Branch }) {
+  const pending = rewards
+    .filter((row) => !row.photoDataUrl && row.status !== 'entregado')
+    .filter((row) => branch.id === 'all' || !row.branchId || row.branchId === branch.id)
+    .sort((a, b) => (a.unlockedAt || '').localeCompare(b.unlockedAt || ''));
   const [error, setError] = useState('');
   if (pending.length === 0) {
-    return <p className="rounded-2xl border border-slate-200 bg-white p-4 text-sm text-slate-500">No hay premios de hoy pendientes de foto.</p>;
+    return <p className="rounded-2xl border border-slate-200 bg-white p-4 text-sm text-slate-500">No hay premios pendientes de foto.</p>;
   }
   return (
     <div className="space-y-2">
@@ -566,7 +568,7 @@ function EvidencePanel({ rewards }: { rewards: LoyaltyReward[] }) {
         <div key={reward.id} className="rounded-2xl border border-slate-200 bg-white p-4">
           <p className="text-sm font-semibold">{reward.customerName}</p>
           <p className="text-xs text-slate-500">
-            {reward.rewardName} · {reward.branchName} · {reward.unlockedByName}
+            {reward.rewardName} · {reward.branchName} · {reward.unlockedByName} · {safeDateIsoKey(reward.unlockedAt)}
           </p>
           <div className="mt-2">
             <LoyaltyCameraCapture
