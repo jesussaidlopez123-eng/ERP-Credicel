@@ -614,7 +614,7 @@ function RegistroPanel({
         || row.branchId;
       if (place !== 'todas' && rowPlace !== place) return false;
       if (!needle) return true;
-      return [row.barcodeId, row.fullName, row.phone, row.platform, row.model, row.imei, row.tagCurp, row.branchName, row.createdByName]
+      return [row.barcodeId, row.fullName, row.phone, row.whatsapp, row.address, row.platform, row.model, row.imei, row.tagCurp, row.branchName, row.createdByName]
         .join(' ')
         .toLowerCase()
         .includes(needle);
@@ -626,15 +626,16 @@ function RegistroPanel({
       {
         name: 'Registro',
         rows: [
-          ['Código', 'Nombre', 'Número', 'Plataforma', 'Modelo', 'IMEI', 'TAG/CURP', 'Abono', 'Semanas', 'Racha', 'Abonos', 'Atrasadas', 'Sucursal', 'Fecha'],
+          ['Código', 'Nombre', 'WhatsApp', 'Dirección', 'CURP', 'Plataforma', 'Modelo', 'IMEI', 'Abono', 'Semanas', 'Racha', 'Abonos', 'Atrasadas', 'Sucursal', 'Fecha'],
           ...rows.map((row) => [
             row.barcodeId,
             row.fullName,
-            row.phone,
+            row.whatsapp || row.phone,
+            row.address || '',
+            row.tagCurp,
             row.platform,
             row.model,
             row.imei,
-            row.tagCurp,
             row.installmentAmount,
             row.totalWeeks,
             row.currentStreak,
@@ -731,7 +732,7 @@ function RegistroPanel({
           {loadError
             ? loadError
             : customers.length === 0
-              ? 'Todavía no hay clientes cargados. Sube el Excel registro-clientes con Traer Excel de fidelidad.'
+              ? 'Todavía no hay clientes. Desde hoy, cada venta a crédito agrega al cliente aquí con su tarjeta.'
               : 'No hay clientes en esta vista.'}
         </p>
       ) : (
@@ -739,7 +740,7 @@ function RegistroPanel({
           <table className="min-w-full text-xs">
             <thead className="bg-slate-50 text-slate-500">
               <tr>
-                {['Código', 'Nombre', 'Racha', 'Abonos', 'Atrasadas', 'Plataforma', 'Sucursal'].map((label) => (
+                {['Código', 'Nombre', 'WhatsApp', 'Dirección', 'CURP', 'INE', 'Plataforma', 'Modelo', 'IMEI', 'Abono', 'Semanas', 'Racha', 'Abonos', 'Atrasadas', 'Sucursal', 'Fecha'].map((label) => (
                   <th key={label} className="px-3 py-2 text-left font-medium">
                     {label}
                   </th>
@@ -750,23 +751,29 @@ function RegistroPanel({
               {rows.map((row) => (
                 <tr key={row.id} className="border-t border-slate-100">
                   <td className="px-3 py-2 font-mono">{row.cardPending || !row.barcodeId ? 'Sin código' : row.barcodeId}</td>
+                  <td className="px-3 py-2">{row.fullName}</td>
+                  <td className="px-3 py-2 font-mono">{row.whatsapp || row.phone || '—'}</td>
+                  <td className="px-3 py-2">{row.address || '—'}</td>
+                  <td className="px-3 py-2 font-mono">{row.tagCurp || '—'}</td>
                   <td className="px-3 py-2">
-                    {row.fullName}
-                    <span className="block text-slate-400">{row.whatsapp || row.phone}</span>
-                    {row.address && <span className="block text-slate-400">{row.address}</span>}
-                    {row.inePhotoDataUrl && (
-                      <a href={row.inePhotoDataUrl} target="_blank" rel="noreferrer" className="text-[11px] text-slate-500 underline">
+                    {row.inePhotoDataUrl ? (
+                      <a href={row.inePhotoDataUrl} target="_blank" rel="noreferrer" className="underline">
                         Ver INE
                       </a>
-                    )}
+                    ) : '—'}
                   </td>
+                  <td className="px-3 py-2">{row.platform}</td>
+                  <td className="px-3 py-2">{row.model || '—'}</td>
+                  <td className="px-3 py-2 font-mono">{row.imei || '—'}</td>
+                  <td className="px-3 py-2 tabular-nums">{pesos(row.installmentAmount)}</td>
+                  <td className="px-3 py-2 tabular-nums">{row.totalWeeks || '—'}</td>
                   <td className="px-3 py-2 tabular-nums">{row.currentStreak}</td>
                   <td className="px-3 py-2 tabular-nums">{row.paidInstallments}</td>
                   <td className="px-3 py-2 tabular-nums">
                     {delayedWeeks({ createdAt: row.createdAt, lastPaymentAt: row.lastPaymentAt, cycleDays: settings.cycleDays, status: row.status })}
                   </td>
-                  <td className="px-3 py-2">{row.platform}</td>
                   <td className="px-3 py-2">{loyaltyPlaceFromAlta(row.branchName)?.branchName || loyaltyPlaceFromAlta(row.createdByName)?.branchName || row.branchName}</td>
+                  <td className="px-3 py-2">{safeDateIsoKey(row.createdAt) || '—'}</td>
                 </tr>
               ))}
             </tbody>
