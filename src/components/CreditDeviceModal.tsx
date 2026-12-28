@@ -82,10 +82,12 @@ export default function CreditDeviceModal({
         if (read.fullName) setClientName(read.fullName);
         if (read.address) setClientAddress(read.address);
         if (read.curp) setTagCurp(read.curp);
-        if (!read.fullName && !read.address) {
-          setIneNote('No se alcanzó a leer la INE. Escribe el nombre y la dirección.');
+        if (!read.fullName && !read.address && !read.curp) {
+          setIneNote('No se alcanzó a leer la INE. Acerca la credencial, evita el reflejo y vuelve a tomar la foto, o escribe los datos.');
+        } else if (!read.fullName || !read.address || !read.curp) {
+          setIneNote('Se leyó una parte de la INE. Completa a mano lo que falte y revisa el resto.');
         } else {
-          setIneNote('Revisa el nombre y la dirección. Si la foto salió borrosa, corrígelos.');
+          setIneNote('Revisa el nombre, la dirección y la CURP antes de cobrar.');
         }
       })
       .catch(() => setIneNote('No se pudo leer la INE. Escribe el nombre y la dirección.'))
@@ -561,6 +563,7 @@ export default function CreditDeviceModal({
                 label="1. Foto de la INE *"
                 photoDataUrl={inePhotoDataUrl}
                 onPhoto={applyInePhoto}
+                detail
                 onError={setValidationError}
               />
               {(ineReading || ineNote) && <p className="text-[11px] text-slate-600">{ineNote}</p>}

@@ -6,6 +6,8 @@ type Props = {
   photoDataUrl?: string;
   onPhoto: (photoDataUrl: string) => void;
   onError?: (message: string) => void;
+  /** Más resolución para leer la INE. */
+  detail?: boolean;
 };
 
 async function openRearCamera(): Promise<MediaStream> {
@@ -22,7 +24,7 @@ async function openRearCamera(): Promise<MediaStream> {
   }
 }
 
-export default function LoyaltyCameraCapture({ label, photoDataUrl, onPhoto, onError }: Props) {
+export default function LoyaltyCameraCapture({ label, photoDataUrl, onPhoto, onError, detail = false }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const [open, setOpen] = useState(false);
@@ -94,7 +96,7 @@ export default function LoyaltyCameraCapture({ label, photoDataUrl, onPhoto, onE
       const blob = await new Promise<Blob>((resolve, reject) => {
         canvas.toBlob((next) => (next ? resolve(next) : reject(new Error('No se pudo tomar la foto.'))), 'image/jpeg', 0.9);
       });
-      const photo = await compressLoyaltyPhoto(blob);
+      const photo = await compressLoyaltyPhoto(blob, detail ? 1800 : undefined);
       onPhoto(photo);
       setOpen(false);
       setMessage('');
@@ -108,7 +110,7 @@ export default function LoyaltyCameraCapture({ label, photoDataUrl, onPhoto, onE
   const fromFile = (file?: File) => {
     if (!file) return;
     setBusy(true);
-    void compressLoyaltyPhoto(file)
+    void compressLoyaltyPhoto(file, detail ? 1800 : undefined)
       .then((photo) => {
         onPhoto(photo);
         setMessage('');

@@ -4,10 +4,18 @@ export type IneRead = {
   curp: string;
 };
 
-const STOP = /^(DOMICILIO|CURP|CLAVE|FECHA|SEXO|SECCI[OÓ]N|A[NÑ]O|VIGENCIA|REGISTRO|ESTADO|MUNICIPIO|LOCALIDAD|EMISI[OÓ]N)\b/;
+const NAME_LABEL = /^N[O0]MBRE\b/i;
+const ADDRESS_LABEL = /^(?:D[O0]MICILI[O0]|P[O0]MICILI[O0]|DOMICILIO)\b/i;
+const AFTER_ADDRESS = /^(CLAVE|CURP|FECHA|SEXO|SECCI)/i;
+const ADDRESS_LINE = /^(C|CALLE|AV|AVE|COL|PRIV|ANDADOR|BLVD|CARR)\b|^\d{5}\b/i;
+const STOP = /^(CURP|CLAVE|FECHA|SEXO|SECCI[OÓ]N|A[NÑ]O|VIGENCIA|REGISTRO|ESTADO|MUNICIPIO|LOCALIDAD|EMISI[OÓ]N)\b/i;
 
 function cleanLine(line: string): string {
-  return line.replace(/[^A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9#.,\- ]/g, ' ').replace(/\s+/g, ' ').trim();
+  return line
+    .replace(/[^A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9#.,\- ]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .replace(/[.:]+$/g, '')
+    .trim();
 }
 
 const DIGIT_FIX: Record<string, string> = { O: '0', Q: '0', I: '1', L: '1', Z: '2', S: '5', B: '8', G: '6' };
@@ -30,14 +38,27 @@ function titleCase(value: string): string {
     .replace(/(^|\s)\S/g, (letter) => letter.toUpperCase());
 }
 
-function blockAfter(lines: string[], start: RegExp, end: RegExp): string[] {
+function blockAfter(lines: string[], start: RegExp, end: (line: string) => boolean): string[] {
   const at = lines.findIndex((line) => start.test(line));
   if (at < 0) return [];
   const collected: string[] = [];
-  const same = lines[at].replace(start, '').trim();
-  if (same && !end.test(same)) collected.push(same);
+  const same = lines[at].replace(start, '').replace(/^[.:\-\s]+/, '').trim();
+  if (same && !end(same)) collected.push(same);
   for (const line of lines.slice(at + 1)) {
-    if (end.test(line) || STOP.test(line)) break;
+    if (end(line) || STOP.test(line)) break;
+    collected.push(line);
+  }
+  return collected;
+}
+
+function addressFromLines(lines: string[]): string[] {
+  const labeled = blockAfter(lines, ADDRESS_LABEL, (line) => AFTER_ADDRESS.test(line));
+  if (labeled.length > 0) return labeled;
+  const start = lines.findIndex((line) => ADDRESS_LINE.test(line));
+  if (start < 0) return [];
+  const collected: string[] = [];
+  for (const line of lines.slice(start)) {
+    if (AFTER_ADDRESS.test(line) || STOP.test(line)) break;
     collected.push(line);
   }
   return collected;
@@ -46,15 +67,17 @@ function blockAfter(lines: string[], start: RegExp, end: RegExp): string[] {
 /** Saca nombre, domicilio y CURP del texto leído en el frente de la INE. */
 export function parseIneText(raw: string): IneRead {
   const upper = raw.toUpperCase();
-  const labeled = upper.match(/CURP\s*[:\-]?\s*([A-Z0-9]{18})/);
-  const tokens = upper.match(/\b[A-Z0-9]{18}\b/g) || [];
+  const compact = upper.replace(/[^A-Z0-9]/g, ' ');
+  const labeled = compact.match(/CURP\s+([A-Z0-9]{18})/);
+  const tokens = compact.match(/\b[A-Z0-9]{18}\b/g) || [];
   const curp = normalizeCurp(labeled?.[1] || '') || tokens.map(normalizeCurp).find(Boolean) || '';
   const lines = raw
     .split(/\n+/)
     .map(cleanLine)
     .filter(Boolean);
-  const nameLines = blockAfter(lines, /^NOMBRE\b/i, /^DOMICILIO\b/i).filter((line) => !/^\d+$/.test(line));
-  const addressLines = blockAfter(lines, /^DOMICILIO\b/i, /^(CLAVE|CURP|FECHA|SEXO)\b/i);
+  const nameLines = blockAfter(lines, NAME_LABEL, (line) => ADDRESS_LABEL.test(line) || ADDRESS_LINE.test(line) || AFTER_ADDRESS.test(line))
+    .filter((line) => !/^\d+$/.test(line) && !ADDRESS_LABEL.test(line));
+  const addressLines = addressFromLines(lines);
   return {
     fullName: titleCase(nameLines.join(' ')).trim(),
     address: addressLines.join(', ').replace(/\s+,/g, ',').trim(),

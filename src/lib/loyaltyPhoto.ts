@@ -40,10 +40,10 @@ function blobToDataUrl(blob: Blob): Promise<string> {
   });
 }
 
-/** Comprime la foto del premio a JPEG para guardarla en la nube. */
-export async function compressLoyaltyPhoto(file: Blob): Promise<string> {
+/** Comprime la foto a JPEG. La INE se lee mejor con más detalle que la foto del premio. */
+export async function compressLoyaltyPhoto(file: Blob, maxEdge = MAX_EDGE): Promise<string> {
   const image = await loadImage(file);
-  const scale = Math.min(1, MAX_EDGE / Math.max(image.width, image.height));
+  const scale = Math.min(1, maxEdge / Math.max(image.width, image.height));
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.round(image.width * scale));
   canvas.height = Math.max(1, Math.round(image.height * scale));
