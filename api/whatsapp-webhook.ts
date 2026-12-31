@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { createDocument, hasServiceAccount, patchDocument, queryDocuments } from './_firestoreAdmin.js';
+import { createDocument, firebaseReady, patchDocument, queryDocuments } from './_firestoreAdmin.js';
 import { isOptOutText, nextStatus, sonoraDay, whatsappPhone, type LoyaltyMessage, type MessageStatus } from './_whatsappCore.js';
 
 const MESSAGES = 'loyaltyMessages';
@@ -106,7 +106,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     res.end('Invalid signature');
     return;
   }
-  if (!hasServiceAccount()) {
+  if (!(await firebaseReady(req))) {
     res.statusCode = 503;
     res.end();
     return;

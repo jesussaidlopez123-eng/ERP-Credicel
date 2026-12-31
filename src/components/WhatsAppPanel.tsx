@@ -575,7 +575,7 @@ function Settings({
         <ol className="list-decimal space-y-1 pl-5">
           <li>En Meta for Developers crea una app de tipo Empresa y agrega WhatsApp con el número de CREDICEL.</li>
           <li>Genera un token permanente con un usuario del sistema y guarda en Vercel <code>WHATSAPP_TOKEN</code> y <code>WHATSAPP_PHONE_NUMBER_ID</code>.</li>
-          <li>En Firebase crea una clave de cuenta de servicio y guarda su contenido en Vercel como <code>FIREBASE_SERVICE_ACCOUNT</code>.</li>
+          <li>Conecta Vercel con Firebase una sola vez (los pasos están en el README, sección Seguridad). No hace falta guardar ninguna clave.</li>
           <li>Guarda en Vercel <code>WHATSAPP_APP_SECRET</code> (el secreto de la app de Meta), <code>WHATSAPP_VERIFY_TOKEN</code> y <code>CRON_SECRET</code>. Los dos últimos son claves largas que tú inventas.</li>
           <li>Vuelve a publicar y registra en Meta el webhook <code className="break-all">{window.location.origin}/api/whatsapp-webhook</code> con ese mismo <code>WHATSAPP_VERIFY_TOKEN</code>, suscrito a <code>messages</code>.</li>
           <li>Crea las plantillas, espera su aprobación, envía una prueba y activa el envío automático.</li>

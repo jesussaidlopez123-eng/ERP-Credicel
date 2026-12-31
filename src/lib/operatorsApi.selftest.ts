@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { manageOperator, type OperatorRow, type OperatorsBackend } from '../../api/operators.ts';
+import { firebaseReady, vercelIdentity } from '../../api/_firestoreAdmin.ts';
 import { mapSignupError } from './operatorAuth.ts';
 
 const DOMAIN = '@effective-airline-9gtt6.firebaseapp.com';
@@ -69,5 +70,32 @@ const base = () =>
 }
 assert.equal((await manageOperator({ action: 'otra' }, 'sl', base().backend)).status, 400);
 assert.match(mapSignupError({ code: 'auth/admin-restricted-operation' }), /alta de usuarios está cerrada/);
+
+{
+  const jwt = (claims: object) => `x.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.y`;
+  const team = 'saids-projects-9ac8fea8';
+  const claims = { iss: `https://oidc.vercel.com/${team}`, aud: `https://vercel.com/${team}`, sub: `owner:${team}:project:erp-credicel:environment:production` };
+  const req = (token?: string) => ({ headers: token ? { 'x-vercel-oidc-token': token } : {} }) as any;
+  assert.equal(vercelIdentity(req()), 'falta');
+  assert.equal(vercelIdentity(req(jwt({ ...claims, sub: claims.sub.replace('production', 'preview') }))), 'distinta');
+  assert.equal(vercelIdentity(req(jwt(claims))), 'correcta');
+
+  delete process.env.FIREBASE_SERVICE_ACCOUNT;
+  const realFetch = globalThis.fetch;
+  const calls: string[] = [];
+  globalThis.fetch = (async (url: string, init: any) => {
+    calls.push(url);
+    if (url.includes('sts.')) {
+      assert.equal(JSON.parse(init.body).subjectToken, jwt(claims));
+      return new Response(JSON.stringify({ access_token: 'federado' }));
+    }
+    assert.equal(init.headers.Authorization, 'Bearer federado');
+    return new Response(JSON.stringify({ accessToken: 'final', expireTime: new Date(Date.now() + 3_600_000).toISOString() }));
+  }) as any;
+  assert.equal(await firebaseReady(req(jwt(claims))), true);
+  assert.equal(await firebaseReady(req(jwt(claims))), true);
+  assert.equal(calls.length, 2, 'el acceso se reutiliza mientras dura');
+  globalThis.fetch = realFetch;
+}
 
 console.log('operatorsApi.selftest: ok');

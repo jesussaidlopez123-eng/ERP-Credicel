@@ -209,13 +209,13 @@ const ACCOUNT_WITH_OTHER_PASSWORD =
 export function mapSignupError(err: unknown): string {
   const code = String((err as { code?: string })?.code || err || '');
   if (/admin-restricted-operation|operation-not-allowed/i.test(code)) {
-    return 'El alta de usuarios está cerrada en Firebase y falta conectar la credencial del servidor.';
+    return 'El alta de usuarios está cerrada en Firebase y falta conectar el servidor con Firebase.';
   }
   return mapAuthError(err);
 }
 
 /**
- * Alta directa mientras el servidor no tenga FIREBASE_SERVICE_ACCOUNT. Va en la app secundaria
+ * Alta directa mientras el servidor no esté conectado con Firebase. Va en la app secundaria
  * para no cerrar la sesión del administrador.
  */
 async function signUpWithoutServer(username: string, password: string): Promise<string | null> {
@@ -298,7 +298,7 @@ export async function setRemoteOperatorPassword(
   }
   const reply = await operatorsApi({ action: 'password', username: user, password: given });
   if (reply.status === SERVER_NOT_READY) {
-    return 'Falta conectar la credencial de Firebase en el servidor para cambiar la contraseña de otra persona.';
+    return 'Falta conectar el servidor con Firebase para cambiar la contraseña de otra persona.';
   }
   return reply.error || null;
 }

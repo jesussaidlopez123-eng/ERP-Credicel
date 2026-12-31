@@ -1,6 +1,6 @@
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { createDocument, getDocument, hasServiceAccount, patchDocument, queryDocuments } from './_firestoreAdmin.js';
+import { createDocument, firebaseReady, getDocument, patchDocument, queryDocuments } from './_firestoreAdmin.js';
 import {
   buildReminders,
   hasConsent,
@@ -39,10 +39,10 @@ function metaReady() {
   return Boolean(process.env.WHATSAPP_TOKEN && process.env.WHATSAPP_PHONE_NUMBER_ID);
 }
 
-function serverStatus() {
+function serverStatus(database: boolean) {
   return {
     meta: metaReady(),
-    database: hasServiceAccount(),
+    database,
     webhook: Boolean(process.env.WHATSAPP_APP_SECRET && process.env.WHATSAPP_VERIFY_TOKEN),
     schedule: Boolean(process.env.CRON_SECRET)
   };
@@ -236,7 +236,7 @@ function isCron(req: IncomingMessage): boolean {
 export default async function handler(req: IncomingMessage & { body?: unknown }, res: ServerResponse) {
   try {
     if (req.method === 'GET' && isCron(req)) {
-      if (!metaReady() || !hasServiceAccount()) return send(res, 200, { skipped: 'WhatsApp sin configurar.' });
+      if (!metaReady() || !(await firebaseReady(req))) return send(res, 200, { skipped: 'WhatsApp sin configurar.' });
       const cfg = normalizeWhatsAppConfig(await getDocument<WhatsAppConfig>(SETTINGS, 'whatsapp'));
       if (!cfg.autoSend) return send(res, 200, { skipped: 'Envío automático apagado.' });
       return send(res, 200, await runReminders('Automático'));
@@ -244,9 +244,9 @@ export default async function handler(req: IncomingMessage & { body?: unknown },
 
     const admin = await adminFromRequest(req);
     if (admin.status !== 200) return send(res, admin.status, { error: admin.error });
-    if (req.method === 'GET') return send(res, 200, serverStatus());
+    if (req.method === 'GET') return send(res, 200, serverStatus(await firebaseReady(req)));
     if (req.method !== 'POST') return send(res, 405, { error: 'Método no permitido.' });
-    if (!metaReady() || !hasServiceAccount()) return send(res, 503, { error: 'Falta configurar WhatsApp en el servidor.' });
+    if (!metaReady() || !(await firebaseReady(req))) return send(res, 503, { error: 'Falta configurar WhatsApp en el servidor.' });
 
     let body: Record<string, unknown>;
     try {

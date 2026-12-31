@@ -134,7 +134,7 @@ Las reparaciones en taller ahora también se sincronizan en la nube (`repairReco
 
 ## Seguridad
 
-El inicio de sesión usa **Firebase Authentication** (correo interno `{usuario}@effective-airline-9gtt6.firebaseapp.com`). El alta, la baja y el cambio de clave de otros van por `/api/operators`, que exige un administrador y usa `FIREBASE_SERVICE_ACCOUNT` en Vercel. Mientras falte esa variable, el alta se hace directo en Firebase, la baja solo quita al usuario de la lista (su cuenta se inhabilita a mano en Authentication) y no se puede cambiar la clave de otra persona. Tras entrar, `refreshMyAccess` copia el rol desde la lista de operadores al token (`pos`, `role`, `branches`). No hay un correo que entre como administrador por el solo hecho de llamarse así: tiene que estar en Usuarios con rol de administrador. Firestore y Storage exigen ese token. Un cajero solo lee/escribe la caja de sus sucursales. No cancela ventas, no borra gastos, no cambia el monto de un ticket o gasto ya guardado, no reabre un turno cerrado ni reescribe un corte (solo admin). No redefine precios del catálogo (solo stock/IMEI) y solo aparta folios de su sucursal.
+El inicio de sesión usa **Firebase Authentication** (correo interno `{usuario}@effective-airline-9gtt6.firebaseapp.com`). El alta, la baja y el cambio de clave de otros van por `/api/operators`, que exige un administrador y entra a Firebase con la identidad de Vercel (ver abajo). Mientras falte esa conexión, el alta se hace directo en Firebase, la baja solo quita al usuario de la lista (su cuenta se inhabilita a mano en Authentication) y no se puede cambiar la clave de otra persona. Tras entrar, `refreshMyAccess` copia el rol desde la lista de operadores al token (`pos`, `role`, `branches`). No hay un correo que entre como administrador por el solo hecho de llamarse así: tiene que estar en Usuarios con rol de administrador. Firestore y Storage exigen ese token. Un cajero solo lee/escribe la caja de sus sucursales. No cancela ventas, no borra gastos, no cambia el monto de un ticket o gasto ya guardado, no reabre un turno cerrado ni reescribe un corte (solo admin). No redefine precios del catálogo (solo stock/IMEI) y solo aparta folios de su sucursal.
 
 Crea primero el usuario `admin` en [Firebase Authentication](https://console.firebase.google.com/project/effective-airline-9gtt6/authentication/users) (correo `admin@effective-airline-9gtt6.firebaseapp.com`, clave de 6+ caracteres) y activa **Correo/contraseña**. Despliega las functions antes que las reglas nuevas. **No despliegues** `firestore.rules` a producción hasta que las tabletas ya entren con Auth y las functions estén vivas: si no, las cajas viejas se quedan sin nube.
 
@@ -144,4 +144,14 @@ Crea primero el usuario `admin` en [Firebase Authentication](https://console.fir
 2. Guarda una copia de las reglas actuales y publica las de `firestore.paso1.rules` con las cajas cerradas.
 3. Recarga cada caja, entra con contraseña y confirma que cargan inventario y ventas.
 
-Configura `FIREBASE_SERVICE_ACCOUNT` antes del punto 1: con el registro apagado, el alta desde el ERP depende de esa credencial.
+Conecta el servidor antes del punto 1: con el registro apagado, el alta desde el ERP depende de esa conexión.
+
+### Conectar Vercel con Firebase
+
+La organización de Google prohíbe descargar claves de cuentas de servicio, así que el servidor usa Workload Identity Federation: Vercel firma un token por petición y Google lo cambia por un acceso de una hora. No hay secretos guardados. Solo se acepta la producción de `erp-credicel`. Se ejecuta una vez en Cloud Shell, con el dueño del proyecto:
+
+```bash
+bash scripts/conectar-vercel-firebase.sh
+```
+
+Para comprobarlo, `GET /api/operators` debe responder `{"identidad":"correcta","conectado":true}`. Si cambia el nombre del equipo o del proyecto en Vercel, hay que actualizar el script y `api/_firestoreAdmin.ts`. `FIREBASE_SERVICE_ACCOUNT` sigue funcionando como alternativa si algún día se permiten las claves.

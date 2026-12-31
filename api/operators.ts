@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { authAccounts, hasServiceAccount, patchDocument, queryDocuments } from './_firestoreAdmin.js';
+import { authAccounts, firebaseReady, patchDocument, queryDocuments, vercelIdentity } from './_firestoreAdmin.js';
 import { adminFromRequest, readBody, send } from './payjoy.js';
 
 // Alta, cambio de clave y baja de usuarios de caja: /api/operators.
@@ -89,10 +89,11 @@ const firebaseBackend: OperatorsBackend = {
 };
 
 export default async function handler(req: IncomingMessage & { body?: unknown }, res: ServerResponse) {
+  if (req.method === 'GET') return send(res, 200, { identidad: vercelIdentity(req), conectado: await firebaseReady(req) });
   if (req.method !== 'POST') return send(res, 405, { error: 'Método no permitido.' });
   const admin = await adminFromRequest(req);
   if (admin.status !== 200) return send(res, admin.status, { error: admin.error });
-  if (!hasServiceAccount()) return send(res, 503, { error: 'Falta la credencial de Firebase en el servidor.' });
+  if (!(await firebaseReady(req))) return send(res, 503, { error: 'Falta conectar el servidor con Firebase.' });
   let body: Record<string, unknown>;
   try {
     body = await readBody(req);
