@@ -1409,18 +1409,21 @@ export default function Dashboard({
     );
     announceMerchandiseArrival(newMovement);
 
-    if (shouldAlertAdminsForInventoryMovement(newMovement, currentOperator)) {
-      const notice = buildInventoryControlNotice({
-        movement: newMovement,
-        operator: currentOperator,
-        branchId: currentBranch?.id || 'all'
-      });
-      notificationsRef.current = [notice, ...notificationsRef.current.filter((n) => n.id !== notice.id)];
-      setNotifications((prev) => [notice, ...prev.filter((n) => n.id !== notice.id)]);
-      saveNotificationToFirestore(notice).catch((err) =>
-        console.error('Error avisando control de inventario:', err)
-      );
-    }
+    alertAdminsOfInventoryMovement(newMovement);
+  };
+
+  const alertAdminsOfInventoryMovement = (movement: InventoryMovement) => {
+    if (!shouldAlertAdminsForInventoryMovement(movement, currentOperator)) return;
+    const notice = buildInventoryControlNotice({
+      movement,
+      operator: currentOperator,
+      branchId: currentBranch?.id || 'all'
+    });
+    notificationsRef.current = [notice, ...notificationsRef.current.filter((n) => n.id !== notice.id)];
+    setNotifications((prev) => [notice, ...prev.filter((n) => n.id !== notice.id)]);
+    saveNotificationToFirestore(notice).catch((err) =>
+      console.error('Error avisando control de inventario:', err)
+    );
   };
 
   const announceMerchandiseArrival = (movement: InventoryMovement) => {
@@ -1469,6 +1472,7 @@ export default function Dashboard({
       inventoryMovementsRef.current = [movement, ...inventoryMovementsRef.current.filter((m) => m.id !== movement.id)];
       setInventoryMovements((prev) => [movement, ...prev.filter((m) => m.id !== movement.id)]);
       announceMerchandiseArrival(movement);
+      alertAdminsOfInventoryMovement(movement);
     }
 
     if (movements.length > 0) {

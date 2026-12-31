@@ -28,7 +28,7 @@ import {
   ScanSearch
 } from 'lucide-react';
 import { Product, Branch, Operator, InventoryMovement, SaleTicket, CreditAccount } from '../types';
-import { ACTIVE_BRANCHES, ALL_BRANCHES, getBranchDisplayName, normalizeBranchId } from '../data/initialBranches';
+import { ACTIVE_BRANCHES, ALL_BRANCHES, getBranchDisplayName, liveOperatorBranchIds, normalizeBranchId } from '../data/initialBranches';
 import {
   addImeisToProduct,
   applyEquipmentIntegrity,
@@ -67,6 +67,7 @@ import InventoryIngresoConfirm, { type IngresoConfirmLine } from './InventoryIng
 import { useDebouncedValue } from '../hooks/useDebouncedValue';
 import { authorizeWithOperatorPassword } from '../lib/inventoryAuth';
 import { canManageInventoryCatalog } from '../lib/inventoryAccess';
+import { canReceiveInventory } from '../lib/operatorInventoryDelegation';
 import {
   buildInventoryAuthStamp,
   stampInventoryMovementAuth,
@@ -247,13 +248,17 @@ function InventoryModule({
   const [securityPassword, setSecurityPassword] = useState('');
   const [securityError, setSecurityError] = useState('');
   const [pendingSecurityCallback, setPendingSecurityCallback] = useState<{
-    type: 'traspaso' | 'ajuste';
+    type: 'traspaso' | 'ajuste' | 'ingreso';
     title: string;
     description: string;
     execute: () => void;
   } | null>(null);
   const inventoryAuthStampRef = useRef<InventoryAuthStamp | null>(null);
   const canManageCatalog = canManageInventoryCatalog(currentOperator);
+  const canReceive = canReceiveInventory(currentOperator);
+  const ingresoBranches = canManageCatalog
+    ? ACTIVE_BRANCHES
+    : ACTIVE_BRANCHES.filter((b) => liveOperatorBranchIds(currentOperator?.branchIds).includes(b.id));
 
   const recordMovementAudited = (
     movement: Omit<InventoryMovement, 'id' | 'timestamp'> | InventoryMovement
@@ -262,7 +267,7 @@ function InventoryModule({
   };
 
   const promptSecurityAuth = (
-    type: 'traspaso' | 'ajuste',
+    type: 'traspaso' | 'ajuste' | 'ingreso',
     title: string,
     description: string,
     execute: () => void
@@ -631,6 +636,7 @@ function InventoryModule({
     setIngresarMode('existente');
     setIngresarSelectedProdId(prodId);
     setIngresarProductLocked(true);
+    if (!canManageCatalog && ingresoBranches.length === 1) setIngresarBranchId(ingresoBranches[0].id);
     setIsIngresarModalOpen(true);
   };
 
@@ -883,7 +889,11 @@ function InventoryModule({
             }
           : null;
       if (onCommitEquipmentIngreso) {
-        onCommitEquipmentIngreso(updated, prod, movement ? [movement] : []);
+        onCommitEquipmentIngreso(
+          updated,
+          prod,
+          movement ? [stampInventoryMovementAuth(movement, inventoryAuthStampRef.current)] : []
+        );
       } else {
         if (movement) recordMovementAudited(movement);
         onUpdateProduct(updated);
@@ -2202,7 +2212,7 @@ function InventoryModule({
                     className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-bold text-slate-900 bg-white"
                   >
                     <option value="">Seleccionar destino…</option>
-                    {ACTIVE_BRANCHES.map(b => (
+                    {ingresoBranches.map(b => (
                       <option key={b.id} value={b.id}>
                         {b.name}
                       </option>
@@ -2678,7 +2688,7 @@ function InventoryModule({
 
             <div className="p-4 space-y-2">
               <div className="grid grid-cols-2 gap-2">
-                {canManageCatalog && (
+                {canReceive && (
                   <button
                     type="button"
                     onClick={() => handleOpenIngresarForProduct(actionsProduct.id)}
@@ -2868,7 +2878,7 @@ function InventoryModule({
               </div>
 
               <div className="grid grid-cols-2 gap-2">
-                {canManageCatalog && (
+                {canReceive && (
                   <button
                     type="button"
                     onClick={() => handleOpenIngresarForProduct(infoProduct.id)}
@@ -2922,7 +2932,7 @@ function InventoryModule({
                   </button>
                 ) : (
                   <span className="text-[10px] font-semibold text-slate-500">
-                    Puede corroborar, traspasar y ajustar. Queda registrado en el historial.
+                    {canReceive ? 'Puede agregar piezas, traspasar y ajustar.' : 'Puede corroborar, traspasar y ajustar.'} Queda registrado en el historial.
                   </span>
                 )}
                 <button
@@ -3677,7 +3687,7 @@ function InventoryModule({
                     ? 'bg-blue-100 text-blue-900'
                     : 'bg-amber-100 text-amber-900'
                 }`}>
-                  {pendingSecurityCallback.type === 'traspaso' ? 'Solicitud de Traspaso' : 'Solicitud de Ajuste'}
+                  {{ traspaso: 'Solicitud de Traspaso', ajuste: 'Solicitud de Ajuste', ingreso: 'Solicitud de Ingreso' }[pendingSecurityCallback.type]}
                 </span>
                 <p className="font-extrabold text-xs text-slate-900">
                   {pendingSecurityCallback.title}
@@ -3921,12 +3931,24 @@ function InventoryModule({
           lines={ingresoConfirm.lines}
           onBack={() => setIngresoConfirm(null)}
           onAccept={() => {
-            if (ingresoConfirm.kind === 'equipo') {
-              const imeis = ingresoConfirm.lines.flatMap((line) => line.imeis || []);
-              commitCapturedImeis(imeis);
+            const commit = () => {
+              if (ingresoConfirm.kind === 'equipo') {
+                commitCapturedImeis(ingresoConfirm.lines.flatMap((line) => line.imeis || []));
+              } else {
+                commitAccessoryIngreso();
+              }
+            };
+            if (canManageCatalog) {
+              commit();
               return;
             }
-            commitAccessoryIngreso();
+            const line = ingresoConfirm.lines[0];
+            promptSecurityAuth(
+              'ingreso',
+              `Agregar ${line.qty} pza(s) de ${line.name}`,
+              `Entran a ${ingresoConfirm.destBranchName}.`,
+              commit
+            );
           }}
         />
       )}

@@ -48,12 +48,14 @@ export function stampInventoryMovementAuth(
   };
 }
 
-/** Avisos a administración cuando un cajero mueve o ajusta inventario. */
+/** Avisos a administración cuando un cajero agrega, mueve o ajusta inventario. */
 export function shouldAlertAdminsForInventoryMovement(
   movement: Pick<InventoryMovement, 'type'>,
   operator?: Operator | null
 ): boolean {
-  if (normalizeRole(operator?.role) === 'admin') return false;
+  const role = normalizeRole(operator?.role);
+  if (role === 'admin') return false;
+  if (movement.type === 'ingreso') return role === 'cashier';
   return movement.type === 'traspaso' || movement.type === 'ajuste';
 }
 
@@ -63,7 +65,7 @@ export function buildInventoryControlNotice(params: {
   branchId?: string;
 }): AppNotification {
   const { movement, operator, branchId } = params;
-  const kind = movement.type === 'traspaso' ? 'Traspaso' : 'Ajuste';
+  const kind = movement.type === 'traspaso' ? 'Traspaso' : movement.type === 'ingreso' ? 'Ingreso' : 'Ajuste';
   const where =
     movement.type === 'traspaso'
       ? `${movement.sourceBranchName || movement.sourceBranchId || '?'} → ${movement.targetBranchName || movement.targetBranchId || '?'}`

@@ -1,5 +1,5 @@
 import type { Operator } from '../types';
-import { withInventoryDelegationModules } from './inventoryAccess';
+import { canManageInventoryCatalog, canUseInventoryModule, withInventoryDelegationModules } from './inventoryAccess';
 
 export type InventoryDelegationRule = {
   /** Nombre de acceso (login), sin mayúsculas. */
@@ -9,7 +9,7 @@ export type InventoryDelegationRule = {
 };
 
 /**
- * Quién recibe Inventario delegado (ver, corroborar, traspasar y ajustar)
+ * Quién recibe Inventario delegado (ver, agregar piezas, traspasar y ajustar)
  * aunque su rol sea cajero y el menú por defecto solo tenga POS.
  */
 export const INVENTORY_DELEGATION_RULES: InventoryDelegationRule[] = [
@@ -39,6 +39,15 @@ export function matchesInventoryDelegation(
     if ((rule.nameIncludes || []).some((fragment) => name.includes(fold(fragment)))) return true;
   }
   return false;
+}
+
+/**
+ * Sumar piezas a un producto que ya existe. El cajero delegado puede recibir mercancía,
+ * pero no crear productos ni cambiar precios.
+ */
+export function canReceiveInventory(operator?: Operator | null): boolean {
+  if (!operator || !canUseInventoryModule(operator)) return false;
+  return canManageInventoryCatalog(operator) || matchesInventoryDelegation(operator);
 }
 
 function buildGeraldinFlores(): Operator {
