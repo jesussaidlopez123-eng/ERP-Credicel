@@ -28,7 +28,7 @@ import {
   ScanSearch
 } from 'lucide-react';
 import { Product, Branch, Operator, InventoryMovement, SaleTicket, CreditAccount } from '../types';
-import { ACTIVE_BRANCHES, ALL_BRANCHES, getBranchDisplayName, liveOperatorBranchIds, normalizeBranchId } from '../data/initialBranches';
+import { ACTIVE_BRANCHES, ALL_BRANCHES, getBranchDisplayName, normalizeBranchId } from '../data/initialBranches';
 import {
   addImeisToProduct,
   applyEquipmentIntegrity,
@@ -256,9 +256,6 @@ function InventoryModule({
   const inventoryAuthStampRef = useRef<InventoryAuthStamp | null>(null);
   const canManageCatalog = canManageInventoryCatalog(currentOperator);
   const canReceive = canReceiveInventory(currentOperator);
-  const ingresoBranches = canManageCatalog
-    ? ACTIVE_BRANCHES
-    : ACTIVE_BRANCHES.filter((b) => liveOperatorBranchIds(currentOperator?.branchIds).includes(b.id));
 
   const recordMovementAudited = (
     movement: Omit<InventoryMovement, 'id' | 'timestamp'> | InventoryMovement
@@ -636,7 +633,6 @@ function InventoryModule({
     setIngresarMode('existente');
     setIngresarSelectedProdId(prodId);
     setIngresarProductLocked(true);
-    if (!canManageCatalog && ingresoBranches.length === 1) setIngresarBranchId(ingresoBranches[0].id);
     setIsIngresarModalOpen(true);
   };
 
@@ -2212,7 +2208,7 @@ function InventoryModule({
                     className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-bold text-slate-900 bg-white"
                   >
                     <option value="">Seleccionar destino…</option>
-                    {ingresoBranches.map(b => (
+                    {ACTIVE_BRANCHES.map(b => (
                       <option key={b.id} value={b.id}>
                         {b.name}
                       </option>
