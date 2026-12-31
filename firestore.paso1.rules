@@ -1,0 +1,26 @@
+rules_version = '2';
+// Paso intermedio: cierra la lectura y escritura sin sesión sin depender de Cloud Functions.
+// No separa por rol ni por sucursal; eso lo hace firestore.rules cuando las functions estén vivas.
+// Requiere apagar "Permitir registro" en Firebase Authentication: con el alta libre, cualquiera
+// podría crearse una cuenta y pasar esta regla.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function cuentaDeCaja() {
+      return request.auth != null
+        && request.auth.token.email is string
+        && request.auth.token.email.matches('.*@effective-airline-9gtt6[.]firebaseapp[.]com');
+    }
+
+    // La pantalla de entrada muestra la lista de usuarios antes de iniciar sesión.
+    match /operators/{id} {
+      allow read: if true;
+    }
+    match /loginDirectory/{id} {
+      allow read: if true;
+    }
+
+    match /{document=**} {
+      allow read, write: if cuentaDeCaja();
+    }
+  }
+}

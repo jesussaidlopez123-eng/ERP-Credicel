@@ -137,3 +137,11 @@ Las reparaciones en taller ahora también se sincronizan en la nube (`repairReco
 El inicio de sesión usa **Firebase Authentication** (correo interno `{usuario}@effective-airline-9gtt6.firebaseapp.com`). Nadie se da de alta desde el navegador: el alta y el cambio de clave de otros van por Cloud Functions (`createOperatorAccount`, `setOperatorPassword`) y un bloqueo `beforeCreate`. Tras entrar, `refreshMyAccess` copia el rol desde la lista de operadores al token (`pos`, `role`, `branches`). No hay un correo que entre como administrador por el solo hecho de llamarse así: tiene que estar en Usuarios con rol de administrador. Firestore y Storage exigen ese token. Un cajero solo lee/escribe la caja de sus sucursales. No cancela ventas, no borra gastos, no cambia el monto de un ticket o gasto ya guardado, no reabre un turno cerrado ni reescribe un corte (solo admin). No redefine precios del catálogo (solo stock/IMEI) y solo aparta folios de su sucursal.
 
 Crea primero el usuario `admin` en [Firebase Authentication](https://console.firebase.google.com/project/effective-airline-9gtt6/authentication/users) (correo `admin@effective-airline-9gtt6.firebaseapp.com`, clave de 6+ caracteres) y activa **Correo/contraseña**. Despliega las functions antes que las reglas nuevas. **No despliegues** `firestore.rules` a producción hasta que las tabletas ya entren con Auth y las functions estén vivas: si no, las cajas viejas se quedan sin nube.
+
+**Paso intermedio (`firestore.paso1.rules`):** cierra el acceso sin sesión y no necesita las functions. Se pega a mano en la consola de Firebase, en las reglas de la base `ai-studio-…`, no en `(default)`. `firebase.json` no lo usa. Orden:
+
+1. En Authentication → Configuración → Acciones del usuario, apaga el registro de cuentas nuevas. Sin esto, cualquiera puede crearse una cuenta y pasar la regla.
+2. Guarda una copia de las reglas actuales y publica las de `firestore.paso1.rules` con las cajas cerradas.
+3. Recarga cada caja, entra con contraseña y confirma que cargan inventario y ventas.
+
+Mientras las functions no estén desplegadas, los usuarios nuevos se crean en Authentication → Usuarios con el correo `{usuario}@effective-airline-9gtt6.firebaseapp.com`.
