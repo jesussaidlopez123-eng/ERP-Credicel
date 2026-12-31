@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback, lazy, Suspense, startTransition } from 'react';
 import Sidebar from './Sidebar';
 import NotificationsPopover from './NotificationsPopover';
-import { Branch, Operator, ModuleId, AppNotification, Product, SaleTicket, Expense, RepairPriceItem, CorteXRecord, InventoryMovement, CreditAccount, RepairRecord, SesionCaja, PurchaseDraft, AgendaTask } from '../types';
+import { Branch, Operator, OperatorsUpdateResult, ModuleId, AppNotification, Product, SaleTicket, Expense, RepairPriceItem, CorteXRecord, InventoryMovement, CreditAccount, RepairRecord, SesionCaja, PurchaseDraft, AgendaTask } from '../types';
 import { INITIAL_PRODUCTS } from '../data/initialProducts';
 import { INITIAL_REPAIR_PRICES } from '../data/initialRepairPrices';
 import { INITIAL_OPERATORS } from '../data/initialOperators';
@@ -229,7 +229,7 @@ interface DashboardProps {
   currentBranch: Branch;
   currentOperator: Operator;
   operators?: Operator[];
-  onUpdateOperators?: (newOps: Operator[]) => void;
+  onUpdateOperators?: (newOps: Operator[]) => Promise<OperatorsUpdateResult>;
   onLogout: () => void;
 }
 
@@ -237,7 +237,7 @@ export default function Dashboard({
   currentBranch, 
   currentOperator, 
   operators = INITIAL_OPERATORS,
-  onUpdateOperators = () => {},
+  onUpdateOperators = async () => ({ removeError: '', accountStillOpen: false }),
   onLogout 
 }: DashboardProps) {
   const [activeModule, setActiveModule] = useState<ModuleId>(() => defaultModuleForOperator(currentOperator));

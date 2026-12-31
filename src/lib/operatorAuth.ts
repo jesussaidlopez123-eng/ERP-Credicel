@@ -1,5 +1,6 @@
 import { getApp, getApps, initializeApp } from 'firebase/app';
 import {
+  createUserWithEmailAndPassword,
   getAuth,
   inMemoryPersistence,
   setPersistence,
@@ -8,7 +9,7 @@ import {
   updatePassword
 } from 'firebase/auth';
 import { httpsCallable } from 'firebase/functions';
-import { auth, cloudFunctions, firebaseAuthDomain } from './firebase';
+import { auth, cloudFunctions, firebaseAuthDomain, markOperatorRemoved } from './firebase';
 
 export const MIN_OPERATOR_PASSWORD_LENGTH = 6;
 
@@ -182,6 +183,58 @@ export async function signOutOperator(): Promise<void> {
   }
 }
 
+type OperatorsReply = { status: number; error: string };
+
+const SERVER_NOT_READY = 503;
+
+async function operatorsApi(payload: Record<string, unknown>): Promise<OperatorsReply> {
+  const user = auth.currentUser;
+  if (!user) return { status: 401, error: 'Tu sesión terminó. Sal, vuelve a entrar e inténtalo de nuevo.' };
+  try {
+    const res = await fetch('/api/operators', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${await user.getIdToken()}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const body = (await res.json().catch(() => ({}))) as { error?: string };
+    return { status: res.status, error: res.ok ? '' : body.error || 'No se pudo completar el cambio. Inténtalo de nuevo.' };
+  } catch {
+    return { status: 0, error: 'No hay conexión con el servidor. Revisa el internet e inténtalo de nuevo.' };
+  }
+}
+
+const ACCOUNT_WITH_OTHER_PASSWORD =
+  'Ese usuario ya tiene una cuenta con otra contraseña. Escribe esa misma contraseña o elige otro nombre de usuario.';
+
+export function mapSignupError(err: unknown): string {
+  const code = String((err as { code?: string })?.code || err || '');
+  if (/admin-restricted-operation|operation-not-allowed/i.test(code)) {
+    return 'El alta de usuarios está cerrada en Firebase y falta conectar la credencial del servidor.';
+  }
+  return mapAuthError(err);
+}
+
+/**
+ * Alta directa mientras el servidor no tenga FIREBASE_SERVICE_ACCOUNT. Va en la app secundaria
+ * para no cerrar la sesión del administrador.
+ */
+async function signUpWithoutServer(username: string, password: string): Promise<string | null> {
+  const verifyApp =
+    getApps().find((item) => item.name === VERIFY_APP_NAME) || initializeApp(getApp().options, VERIFY_APP_NAME);
+  const signupAuth = getAuth(verifyApp);
+  try {
+    await setPersistence(signupAuth, inMemoryPersistence);
+    await createUserWithEmailAndPassword(signupAuth, operatorAuthEmail(username), password);
+    return null;
+  } catch (err) {
+    if (!/email-already-in-use/.test(String((err as { code?: string })?.code || ''))) return mapSignupError(err);
+    const mismatch = await verifyOperatorPassword(username, password);
+    return mismatch === 'Usuario o contraseña incorrectos.' ? ACCOUNT_WITH_OTHER_PASSWORD : mismatch;
+  } finally {
+    await signOut(signupAuth).catch(() => {});
+  }
+}
+
 async function defaultProvisionAccount(input: {
   username: string;
   password: string;
@@ -189,19 +242,25 @@ async function defaultProvisionAccount(input: {
   branchIds?: string[];
   operatorId?: string;
 }): Promise<string | null> {
-  try {
-    const call = httpsCallable(cloudFunctions, 'createOperatorAccount');
-    await call({
-      username: input.username,
-      password: input.password,
-      role: input.role || 'cashier',
-      branchIds: input.branchIds || [],
-      operatorId: input.operatorId || ''
-    });
-    return null;
-  } catch (err) {
-    return mapAuthError(err);
+  const reply = await operatorsApi({
+    action: 'create',
+    username: input.username,
+    password: input.password,
+    operatorId: input.operatorId || ''
+  });
+  if (reply.status === SERVER_NOT_READY) return signUpWithoutServer(input.username, input.password);
+  return reply.error || null;
+}
+
+/** Quita al usuario. `accountDisabled` es false si su cuenta de Firebase quedó viva. */
+export async function removeOperatorAccount(operatorId: string): Promise<{ accountDisabled: boolean }> {
+  const reply = await operatorsApi({ action: 'revoke', operatorId });
+  if (reply.status === SERVER_NOT_READY) {
+    await markOperatorRemoved(operatorId);
+    return { accountDisabled: false };
   }
+  if (reply.error) throw new Error(reply.error);
+  return { accountDisabled: true };
 }
 
 export async function provisionOperatorAccount(
@@ -237,13 +296,11 @@ export async function setRemoteOperatorPassword(
   if (given.length < MIN_OPERATOR_PASSWORD_LENGTH) {
     return `La contraseña debe tener al menos ${MIN_OPERATOR_PASSWORD_LENGTH} caracteres.`;
   }
-  try {
-    const call = httpsCallable(cloudFunctions, 'setOperatorPassword');
-    await call({ username: user, password: given });
-    return null;
-  } catch (err) {
-    return mapAuthError(err);
+  const reply = await operatorsApi({ action: 'password', username: user, password: given });
+  if (reply.status === SERVER_NOT_READY) {
+    return 'Falta conectar la credencial de Firebase en el servidor para cambiar la contraseña de otra persona.';
   }
+  return reply.error || null;
 }
 
 export async function updateSignedInPassword(newPassword: string): Promise<string | null> {

@@ -4,6 +4,7 @@ import path from 'path';
 import {defineConfig} from 'vite';
 import { googleSheetProxyPlugin } from './src/lib/googleSheetProxy';
 import payjoyHandler from './api/payjoy';
+import operatorsHandler from './api/operators';
 import whatsappHandler from './api/whatsapp';
 import whatsappWebhook from './api/whatsapp-webhook';
 
@@ -13,6 +14,7 @@ const payjoyPlugin = {
     server.middlewares.use((req: any, res: any, next: () => void) => {
       const route = (req.url || '').split('?')[0];
       if (route === '/api/payjoy') void payjoyHandler(req, res);
+      else if (route === '/api/operators') void operatorsHandler(req, res);
       else if (route === '/api/whatsapp') void whatsappHandler(req, res);
       else if (route === '/api/whatsapp-webhook') void whatsappWebhook(req, res);
       else next();

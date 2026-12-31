@@ -22,7 +22,7 @@ async function accessToken(): Promise<string> {
   const part = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
   const unsigned = `${part({ alg: 'RS256', typ: 'JWT' })}.${part({
     iss: account.client_email,
-    scope: 'https://www.googleapis.com/auth/datastore',
+    scope: 'https://www.googleapis.com/auth/datastore https://www.googleapis.com/auth/identitytoolkit',
     aud: 'https://oauth2.googleapis.com/token',
     iat: now,
     exp: now + 3600
@@ -83,6 +83,17 @@ async function call(url: string, init: RequestInit = {}) {
 
 async function fail(res: Response): Promise<never> {
   throw new Error(`Firestore respondió ${res.status}.`);
+}
+
+/** Cuentas de Firebase Authentication. `path` es '', ':lookup' o ':update'. */
+export async function authAccounts(path: '' | ':lookup' | ':update', data: Obj): Promise<Obj> {
+  const res = await call(`https://identitytoolkit.googleapis.com/v1/projects/${PROJECT_ID}/accounts${path}`, {
+    method: 'POST',
+    body: JSON.stringify(data)
+  });
+  const body = (await res.json().catch(() => ({}))) as Obj;
+  if (!res.ok) throw new Error(`Authentication respondió ${res.status} ${String(body.error?.message || '')}`.trim());
+  return body;
 }
 
 export async function getDocument<T = Obj>(collection: string, id: string): Promise<T | null> {

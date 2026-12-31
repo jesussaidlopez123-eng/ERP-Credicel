@@ -2,12 +2,12 @@ import React, { useState, useEffect, useRef, lazy, Suspense } from 'react';
 import { Printer, Check } from 'lucide-react';
 import Login from './components/Login';
 import { ModuleLoading } from './components/LazyWhen';
-import { Branch, Operator } from './types';
+import { Branch, Operator, OperatorsUpdateResult } from './types';
 import { getStoredOperators, saveStoredOperators } from './data/initialOperators';
 import { ALL_BRANCHES, COMMERCIAL_BRANCHES, hasCashTill } from './data/initialBranches';
 import { resolveOperatorWorkspace } from './lib/roles';
-import { subscribeToOperators, subscribeToLoginDirectory, publishLoginDirectory, saveOperatorToFirestore, deleteOperatorFromFirestore } from './lib/firebase';
-import { signOutOperator } from './lib/operatorAuth';
+import { subscribeToOperators, subscribeToLoginDirectory, publishLoginDirectory, saveOperatorToFirestore } from './lib/firebase';
+import { removeOperatorAccount, signOutOperator } from './lib/operatorAuth';
 import { stripOperatorSecrets } from './lib/operatorSecrets';
 import { getHermosilloClock } from './lib/shiftHours';
 import {
@@ -208,7 +208,7 @@ export default function App() {
     };
   }, []);
 
-  const handleUpdateOperators = async (newOperators: Operator[]) => {
+  const handleUpdateOperators = async (newOperators: Operator[]): Promise<OperatorsUpdateResult> => {
     const sanitized = applyInventoryDelegations(
       (newOperators || []).map((op) => stripOperatorSecrets(op))
     ).operators;
@@ -221,12 +221,15 @@ export default function App() {
 
     // 1. Permanently delete removed operators from Firestore
     const failed: typeof deletedOperators = [];
+    const result: OperatorsUpdateResult = { removeError: '', accountStillOpen: false };
     for (const delOp of deletedOperators) {
       try {
-        await deleteOperatorFromFirestore(delOp.id, delOp.username);
+        const { accountDisabled } = await removeOperatorAccount(delOp.id);
+        if (!accountDisabled) result.accountStillOpen = true;
       } catch (err) {
         console.error(`[Firestore] Error deleting operator ${delOp.id}:`, err);
         failed.push(delOp);
+        result.removeError = err instanceof Error ? err.message : 'Inténtalo de nuevo.';
       }
     }
     if (failed.length) {
@@ -253,6 +256,7 @@ export default function App() {
         );
       }
     }
+    return result;
   };
 
   const handleLogin = (branch: Branch, operator: Operator) => {

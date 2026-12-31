@@ -20,6 +20,12 @@ export interface Operator {
   removedAt?: string;
 }
 
+export type OperatorsUpdateResult = {
+  removeError: string;
+  /** Se quitó de la lista, pero su cuenta de Firebase Authentication sigue activa. */
+  accountStillOpen: boolean;
+};
+
 export type NoticeUrgency = 'normal' | 'urgente';
 
 export type MerchandiseReceiptSource = 'traspaso' | 'ingreso' | 'compra';

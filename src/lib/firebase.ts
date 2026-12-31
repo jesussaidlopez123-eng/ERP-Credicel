@@ -1,6 +1,6 @@
 import { initializeApp, getApps, getApp } from 'firebase/app';
 import { getAuth } from 'firebase/auth';
-import { getFunctions, httpsCallable } from 'firebase/functions';
+import { getFunctions } from 'firebase/functions';
 import {
   getFirestore,
   initializeFirestore,
@@ -1996,9 +1996,12 @@ export async function saveOperatorToFirestore(operator: Operator) {
   }
 }
 
-export async function deleteOperatorFromFirestore(operatorId: string, username?: string) {
-  const call = httpsCallable(cloudFunctions, 'revokeOperatorAccess');
-  await call({ operatorId, username: String(username || '').trim() });
+export async function markOperatorRemoved(operatorId: string) {
+  const at = new Date().toISOString();
+  const batch = writeBatch(db);
+  batch.set(doc(db, OPERATORS_COLLECTION, operatorId), { removedAt: at }, { merge: true });
+  batch.set(doc(db, LOGIN_DIRECTORY_COLLECTION, operatorId), { removedAt: at, updatedAt: at }, { merge: true });
+  await batch.commit();
 }
 
 // ----------------------------------------------------

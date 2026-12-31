@@ -20,7 +20,7 @@ import {
   Zap,
   Check
 } from 'lucide-react';
-import { Operator, Branch, ModuleId } from '../types';
+import { Operator, OperatorsUpdateResult, Branch, ModuleId } from '../types';
 import { getBranchDisplayName, normalizeBranchId } from '../data/initialBranches';
 import {
   MODULE_OPTIONS,
@@ -44,7 +44,7 @@ import { stripOperatorSecrets } from '../lib/operatorSecrets';
 
 interface SettingsModuleProps {
   operators: Operator[];
-  onUpdateOperators: (newOperators: Operator[]) => void;
+  onUpdateOperators: (newOperators: Operator[]) => Promise<OperatorsUpdateResult>;
   currentOperator: Operator;
   currentBranch: Branch;
   allBranches: Branch[];
@@ -352,7 +352,7 @@ export default function SettingsModule({
   };
 
   // Delete User
-  const handleDeleteUser = (op: Operator) => {
+  const handleDeleteUser = async (op: Operator) => {
     if (op.isMainAdmin || op.id === 'o1') {
       alert('❌ OPERACIÓN DENEGADA: No se puede eliminar la cuenta del Administrador Principal.');
       return;
@@ -369,7 +369,14 @@ export default function SettingsModule({
 
     if (confirmDelete) {
       const updated = operators.filter((o) => o.id !== op.id);
-      onUpdateOperators(updated);
+      const { removeError, accountStillOpen } = await onUpdateOperators(updated);
+      if (removeError) {
+        alert(`No se eliminó a ${op.name}. ${removeError}`);
+      } else if (accountStillOpen) {
+        alert(
+          `${op.name} ya no aparece en el sistema ni puede entrar a la caja. Para cerrar también su cuenta, inhabilítala en Firebase Authentication.`
+        );
+      }
     }
   };
 
