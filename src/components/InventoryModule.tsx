@@ -1462,6 +1462,7 @@ function InventoryModule({
 
   // --- HANDLER: MODIFICAR / EDITAR REGISTRO DE PRODUCTO O CELULAR ---
   const handleSaveEditedProduct = (updatedProduct: Product) => {
+    if (!canManageCatalog) return;
     const original = products.find(p => p.id === updatedProduct.id);
     
     // Si cambiaron código, precios, nombre o proveedor, registrar movimiento de auditoría
@@ -2738,18 +2739,20 @@ function InventoryModule({
               )}
 
               <div className="grid grid-cols-2 gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const target = actionsProduct;
-                    closeProductPanels();
-                    setEditingProduct(target);
-                  }}
-                  className="flex items-center justify-center gap-1.5 px-3 py-2 bg-amber-100 hover:bg-amber-500 text-amber-950 hover:text-white font-extrabold rounded-xl text-xs cursor-pointer border border-amber-200 transition-all"
-                >
-                  <Pencil className="w-3.5 h-3.5" />
-                  Modificar
-                </button>
+                {canManageCatalog && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = actionsProduct;
+                      closeProductPanels();
+                      setEditingProduct(target);
+                    }}
+                    className="flex items-center justify-center gap-1.5 px-3 py-2 bg-amber-100 hover:bg-amber-500 text-amber-950 hover:text-white font-extrabold rounded-xl text-xs cursor-pointer border border-amber-200 transition-all"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                    Modificar
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => {
@@ -2757,7 +2760,7 @@ function InventoryModule({
                     setActionsProduct(null);
                     setInfoProduct(target);
                   }}
-                  className="flex items-center justify-center gap-1.5 px-3 py-2 bg-slate-100 hover:bg-slate-800 text-slate-800 hover:text-white font-extrabold rounded-xl text-xs cursor-pointer border border-slate-200 transition-all"
+                  className={`${canManageCatalog ? '' : 'col-span-2 '}flex items-center justify-center gap-1.5 px-3 py-2 bg-slate-100 hover:bg-slate-800 text-slate-800 hover:text-white font-extrabold rounded-xl text-xs cursor-pointer border border-slate-200 transition-all`}
                 >
                   <Info className="w-3.5 h-3.5" />
                   Info
